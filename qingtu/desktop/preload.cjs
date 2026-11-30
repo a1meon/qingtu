@@ -8,6 +8,13 @@ api.onToyState=callback=>{
  ipcRenderer.on('qingtu:toy-state',handler);
  return ()=>ipcRenderer.removeListener('qingtu:toy-state',handler);
 };
+api.noteState=()=>ipcRenderer.invoke('qingtu:call','noteState');
+api.setNote=state=>ipcRenderer.invoke('qingtu:call','setNote',[state]);
+api.onNoteState=callback=>{
+ const handler=(_event,state)=>callback(state);
+ ipcRenderer.on('qingtu:note-state',handler);
+ return ()=>ipcRenderer.removeListener('qingtu:note-state',handler);
+};
 api.platform=process.platform;
 api.onFlush=callback=>{
  const handler=async(_event,id)=>{try{await callback();await ipcRenderer.invoke('qingtu:flushed',id);}catch(error){await ipcRenderer.invoke('qingtu:flushed',id,error.message);}};

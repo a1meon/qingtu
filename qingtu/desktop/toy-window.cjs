@@ -1,14 +1,17 @@
 const {BrowserWindow,screen}=require('electron');
 const {join}=require('node:path');
 const {pathToFileURL}=require('node:url');
-const catalog=require('./toy-catalog.json');
+const toyCatalog=require('./toy-catalog.json');
 
-const width=300,height=226;
 const isNativeCoordinate=value=>value>=-0x80000000&&value<=0x7fffffff;
 
-function createToyWindow({index,owner,notify,hidden=false,offscreen=false}){
+// One transparent, click-through floating window (desk toy or desktop
+// widget). Defaults describe the desk toy; widgets pass their own view,
+// size, catalog and preload.
+function createToyWindow({index,owner,notify,hidden=false,offscreen=false,catalog=toyCatalog,view='toy',
+ width=300,height=226,title='摸鱼玩具',preload='toy-preload.cjs',channel='qingtu:toy'}){
  const url=pathToFileURL(index);
- url.searchParams.set('view','toy');
+ url.searchParams.set('view',view);
  let window=null,kind=catalog[0].id,lastBounds,dragOrigin,interactive=false;
  const state=()=>({enabled:!!window,kind});
  function close(){
@@ -32,21 +35,21 @@ function createToyWindow({index,owner,notify,hidden=false,offscreen=false}){
    y:Math.max(workArea.y,Math.min(bottom,lastBounds?.y??bottom-24))};
  }
  async function set(next){
-  if(typeof next?.enabled!=='boolean'||!catalog.some(item=>item.id===next.kind))throw new Error('玩具设置无效');
+  if(typeof next?.enabled!=='boolean'||!catalog.some(item=>item.id===next.kind))throw new Error(title+'设置无效');
   kind=next.kind;
   dragOrigin=null;
   if(!next.enabled){close();return state();}
   if(window){
-   window.webContents.send('qingtu:toy-kind',kind);
+   window.webContents.send(channel+'-kind',kind);
    notify(state());
    return state();
   }
   const child=new BrowserWindow({
    ...position(),width,height,show:false,frame:false,transparent:true,backgroundColor:'#00000000',alwaysOnTop:true,
-   resizable:false,minimizable:false,maximizable:false,fullscreenable:false,skipTaskbar:true,hasShadow:false,title:'摸鱼玩具',
+   resizable:false,minimizable:false,maximizable:false,fullscreenable:false,skipTaskbar:true,hasShadow:false,title,
    // The toy opens inactive; the first click must play it, not just focus the window (macOS).
    acceptFirstMouse:true,
-   webPreferences:{preload:join(__dirname,'toy-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,offscreen}
+   webPreferences:{preload:join(__dirname,preload),sandbox:true,contextIsolation:true,nodeIntegration:false,offscreen}
   });
   window=child;
   // Transparent areas must not catch clicks meant for windows underneath
@@ -63,7 +66,7 @@ function createToyWindow({index,owner,notify,hidden=false,offscreen=false}){
    window=null;dragOrigin=null;interactive=false;notify(state());
   });
   try{
-   await child.loadFile(index,{query:{view:'toy'}});
+   await child.loadFile(index,{query:{view}});
    if(window===child){
     if(!hidden)child.showInactive();
     notify(state());
@@ -87,7 +90,7 @@ function createToyWindow({index,owner,notify,hidden=false,offscreen=false}){
  }
  function cancelDrag(){
   dragOrigin=null;
-  if(window&&!window.isDestroyed())window.webContents.send('qingtu:toy-drag-cancel');
+  if(window&&!window.isDestroyed())window.webContents.send(channel+'-drag-cancel');
  }
  function drag(phase){
   if(phase==='end'){dragOrigin=null;return;}
@@ -108,7 +111,7 @@ function createToyWindow({index,owner,notify,hidden=false,offscreen=false}){
    if(!isNativeCoordinate(nextX)||!isNativeCoordinate(nextY))return;
    if(nextX===dragOrigin.lastX&&nextY===dragOrigin.lastY)return;
    try{window.setPosition(nextX,nextY);}
-   catch(error){dragOrigin=null;console.warn('桌面玩具移动失败',error.message);return;}
+   catch(error){dragOrigin=null;console.warn(title+'移动失败',error.message);return;}
    dragOrigin.lastX=nextX;dragOrigin.lastY=nextY;
   }
  }

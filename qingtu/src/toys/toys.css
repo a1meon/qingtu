@@ -1,5 +1,6 @@
 .toy-nav-item { position:relative; margin-top:auto; }
 .tool-nav:has(.toy-panel) { z-index:45; }
+
 .toy-launcher { position:relative; }
 .toy-active-dot { position:absolute; top:9px; right:9px; width:8px; height:8px; border-radius:50%; background:var(--blue); box-shadow:0 0 0 2px var(--surface); }
 .toy-panel {
@@ -13,7 +14,7 @@
  border:1px solid var(--line); border-radius:8px; background:var(--surface);
  cursor:pointer; transition:background 140ms,border-color 140ms;
 }
-.toy-inline-preview[data-chosen] { border-color:var(--accent-line); background:var(--surface-2); }
+.toy-inline-preview[data-chosen] { background:var(--surface-2); }
 .toy-artwork { width:min(100%, 262px); }
 .toy-inline-preview .toy-artwork { width:min(156px,calc(100% - 12px)); }
 .toy-power-button {
@@ -38,3 +39,14 @@ html.toy-document, .toy-document body { min-width:0; width:100%; height:100%; ba
 .toy-context-menu { position:absolute; z-index:2; width:156px; padding:4px; border:1px solid var(--line); border-radius:9px; background:var(--surface); box-shadow:0 1px 0 var(--edge),0 6px 16px color-mix(in srgb,var(--shadow) 13%,transparent); }
 .toy-context-menu button { width:100%; display:flex; align-items:center; gap:8px; height:34px; padding:0 8px; border-radius:7px; color:var(--accent-text); text-align:left; font-size:12px; white-space:nowrap; }
 .toy-context-menu button:is(:hover,:focus-visible) { background:var(--accent-soft); outline:none; }
+.toy-inline-preview:focus-within,.toy-inline-preview .toy-artwork:focus,.toy-inline-preview .toy-artwork:focus-visible,.desktop-toy-stage .toy-artwork:focus { outline:none; }
+.desktop-note { overflow:visible; }
+.widget-nav-item + .toy-nav-item { margin-top:0; }
+.widget-panel { width:min(232px,calc(100vw - var(--rail-width) - 24px)); grid-template-columns:minmax(0,1fr); }
+.widget-card { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 8px; padding:6px 6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); }
+.widget-preview { grid-column:1 / -1; display:flex; justify-content:center; height:128px; overflow:hidden; }
+.widget-preview .apple-note { zoom:.5; margin-top:-40px; }
+.widget-meta { display:grid; gap:2px; min-width:0; padding-left:4px; }
+.widget-name { font-size:13px; color:var(--text); }
+.widget-hint { font-size:11px; color:var(--text-2); }
+.widget-power { justify-self:end; }

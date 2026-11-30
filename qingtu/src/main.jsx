@@ -6,12 +6,12 @@ import {applyTheme,storedTheme} from "./theme.js";
 // Apply the stored appearance before the first paint to avoid a flash.
 applyTheme(storedTheme());
 
-const toy=!!window.qingtuToy;
-if(toy){
-  document.title='摸鱼玩具';
+const toy=!!window.qingtuToy,note=!!window.qingtuNote;
+if(toy||note){
+  document.title=toy?'摸鱼玩具':'苹果便签';
   document.documentElement.classList.add('toy-document');
 }
-const Root=toy?lazy(()=>import('./toys/DesktopToy.jsx')):lazy(()=>import('./App.jsx').then(({App})=>({default:App})));
+const Root=toy?lazy(()=>import('./toys/DesktopToy.jsx')):note?lazy(()=>import('./widgets/DesktopNote.jsx')):lazy(()=>import('./App.jsx').then(({App})=>({default:App})));
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>

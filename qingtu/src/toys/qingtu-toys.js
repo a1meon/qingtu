@@ -27,7 +27,7 @@ class QingtuToy extends HTMLElement{
    :host{display:block;position:relative;aspect-ratio:${W}/${H};-webkit-tap-highlight-color:transparent;user-select:none}
    canvas{display:block;width:100%;height:100%;touch-action:none}
    button{position:absolute;inset:0;margin:0;padding:0;border:0;background:none;opacity:0;cursor:inherit}
-   button:focus-visible{opacity:1;outline:2px solid ${BLUE};outline-offset:2px;border-radius:12px}
+   button:focus,button:focus-visible{outline:none}
   </style><canvas part="box"></canvas><button part="button" type="button"></button>`;
   this.canvas=root.querySelector('canvas');
   this.ctx=this.canvas.getContext('2d',{willReadFrequently:true});

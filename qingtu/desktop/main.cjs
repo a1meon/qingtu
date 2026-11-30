@@ -58,6 +58,24 @@ async function start(options={}) {
   ipcMain.on('qingtu:toy-interactive',(event,value)=>{
     if(toy.validSender(event))toy.setInteractive(value===true);
   });
+  // Desktop widgets (苹果便签) float in their own click-through window.
+  const note=require('./toy-window.cjs').createToyWindow({index,owner:mainWindow,
+    notify:state=>sendToMain('qingtu:note-state',state),hidden:options.hidden,offscreen:options.offscreen===true,
+    catalog:require('./widget-catalog.json'),view:'note',width:300,height:430,title:'苹果便签',preload:'note-preload.cjs',channel:'qingtu:note'});
+  ipcMain.handle('qingtu:note-kind',event=>{
+    if(!note.validSender(event))throw new Error('无效窗口');
+    return note.state().kind;
+  });
+  ipcMain.handle('qingtu:note-exit',event=>{
+    if(!note.validSender(event))throw new Error('无效窗口');
+    note.close();
+  });
+  ipcMain.on('qingtu:note-drag',(event,phase)=>{
+    if(note.validSender(event))note.drag(phase);
+  });
+  ipcMain.on('qingtu:note-interactive',(event,value)=>{
+    if(note.validSender(event))note.setInteractive(value===true);
+  });
   let activeOperations=0,startupChecked=false,chunkTransport,closeApproved=false,closePending=false,quitRequested=false,rendererReady=false;
   app.on('before-quit',()=>{quitRequested=true;});
   const flushRequests=new Map();
@@ -131,6 +149,8 @@ async function start(options={}) {
     if(!Array.isArray(args))throw new Error('无效参数');
     if(method==='toyState')return toy.state();
     if(method==='setToy')return toy.set(args[0]);
+    if(method==='noteState')return note.state();
+    if(method==='setNote')return note.set(args[0]);
     const stitchMethods=['stitchList','stitchLoad','stitchSave','stitchDelete','stitchImport','stitchChooseFiles','stitchPreviews','stitchMissing','stitchRender','stitchRelease'];
     if(stitchMethods.includes(method)){
       if(updater.status().phase==='installing')throw new Error('正在安装更新，请稍后再操作');

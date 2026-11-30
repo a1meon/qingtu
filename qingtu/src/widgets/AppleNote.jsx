@@ -1,0 +1,319 @@
+import {useEffect,useId,useRef,useState} from 'react';
+import {useSpring} from './useSpring.js';
+import {MAX_TODOS,cleanText,noteDate,todoId} from './apple-note-store.js';
+import './apple-note.css';
+
+// 苹果便签: a hand-drawn apple that unrolls a todo strip. Fixed colours (it
+// floats over arbitrary desktops); geometry is in CSS pixels of a 300×430 box.
+export const NOTE_WIDTH=300,NOTE_HEIGHT=430;
+const CX=150,TOP=78,SIDE=TOP+70,HALF=113,BOTTOM=102,ROW=21,PAD=9,CLOSED_MID=34;
+const HOLE={x:CX-70,y:TOP+36};
+
+const mirror=([x,y])=>[2*CX-x,y];
+const pt=([x,y])=>`${x.toFixed(1)} ${y.toFixed(1)}`;
+function applePath(mid){
+ // Sides bow out a little as the strip grows; tangents stay continuous.
+ const E=SIDE+mid,yb=E+BOTTOM,start=[CX,TOP+14],bulge=Math.min(5,mid*.032);
+ const segs=[
+  [[CX+18,TOP-5],[CX+64,TOP-13],[CX+93,TOP+7]],
+  [[CX+111,TOP+21],[CX+HALF-bulge,SIDE-32],[CX+HALF,SIDE]],
+  [[CX+HALF+bulge,SIDE+mid*.35],[CX+HALF+bulge,E-mid*.35],[CX+HALF,E]],
+  [[CX+HALF-bulge,E+50],[CX+96,yb-22],[CX+70,yb-5]],
+  [[CX+50,yb+6],[CX+27,yb+3],[CX+10,yb-7]],
+  [[CX+5,yb-10],[CX+2,yb-10],[CX,yb-10]]
+ ];
+ let d=`M${pt(start)}`;
+ for(const [a,b,c] of segs)d+=`C${pt(a)} ${pt(b)} ${pt(c)}`;
+ for(let i=segs.length-1;i>=0;i--){
+  const from=i?segs[i-1][2]:start,[a,b]=segs[i];
+  d+=`C${pt(mirror(b))} ${pt(mirror(a))} ${pt(mirror(from))}`;
+ }
+ return d+'Z';
+}
+
+function Checkbox({state}){
+ return <svg className="note-check" viewBox="0 0 12 12" aria-hidden="true">
+  <rect x="1" y="1" width="10" height="10" fill="#fbf0c8" stroke="#3a2b1f" strokeWidth="1.6"/>
+  {state==='done'&&<path className="note-tick" d="M3 6.2 5.2 8.4 9.4 3.4" fill="none" stroke="#3a2b1f" strokeWidth="1.7" strokeLinecap="square"/>}
+  {state==='delete'&&<path className="note-cross" d="M3.4 3.4 8.6 8.6M8.6 3.4 3.4 8.6" fill="none" stroke="#3a2b1f" strokeWidth="1.6"/>}
+ </svg>;
+}
+
+export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
+ const uid=useId().replace(/[^a-zA-Z0-9]/g,'');
+ const [deleting,setDeleting]=useState(false),[editing,setEditing]=useState(null),[eating,setEating]=useState(null);
+ const [sparks,setSparks]=useState([]),[peek,setPeek]=useState(false),[menu,setMenu]=useState(null),[eye,setEye]=useState({x:0,y:0});
+ const [today,setToday]=useState(()=>noteDate());
+ const root=useRef(null),gesture=useRef(null),menuRef=useRef(null),inputRef=useRef(null);
+ const items=note.items,open=note.open&&!preview;
+ const canAdd=items.length<MAX_TODOS&&!deleting;
+ const rows=items.length+(canAdd||editing?.id==='new'?1:0);
+ const bandHeight=Math.max(CLOSED_MID,PAD*2+Math.max(1,rows)*ROW);
+ const [mid]=useSpring(open?bandHeight:CLOSED_MID,150,15);
+ const [roll]=useSpring(open?1:0,open?120:260,open?13:24);
+ const [squash,kickSquash]=useSpring(0,320,11);
+ const [stem,kickStem]=useSpring(0,220,6);
+ const [hop,kickHop]=useSpring(0,260,13);
+ const [worm]=useSpring(deleting&&open?1:0,200,13);
+ const pending=items.filter(item=>!item.done).length;
+ const allDone=items.length>0&&!pending;
+ const [bang,kickBang]=useSpring(!open&&pending?1:0,240,12);
+ const E=SIDE+mid,yb=E+BOTTOM;
+ const path=applePath(mid);
+ const bandShown=Math.max(0,mid*roll);
+ // A fresh clip id per shape: Chrome does not repaint a clip whose path changes.
+ const clipId=`apple${uid}-${Math.round(mid*4)}-${Math.round(squash*20)}`;
+
+ // Midnight rollover, an occasional peek of the face, and the "!" nudge.
+ useEffect(()=>{const timer=setInterval(()=>setToday(noteDate()),60000);return ()=>clearInterval(timer);},[]);
+ useEffect(()=>{
+  if(!open||preview)return;
+  let timer;
+  const schedule=()=>{timer=setTimeout(()=>{setPeek(true);timer=setTimeout(()=>{setPeek(false);schedule();},420);},2600+Math.random()*3400);};
+  schedule();
+  return ()=>clearTimeout(timer);
+ },[open,preview]);
+ useEffect(()=>{
+  if(open||!pending||preview)return;
+  const timer=setInterval(()=>{kickBang(-6);kickStem(3);},4200);
+  return ()=>clearInterval(timer);
+ },[open,pending,preview,kickBang,kickStem]);
+ useEffect(()=>{if(!open){setDeleting(false);setEditing(null);}},[open]);
+ useEffect(()=>{if(!items.length)setDeleting(false);},[items.length]);
+ useEffect(()=>{if(editing)inputRef.current?.focus({preventScroll:true});},[editing?.id]);
+ // Googly eyes follow the pointer (forwarded mouse-moves arrive even while
+ // the desktop window lets clicks pass through).
+ useEffect(()=>{
+  if(!deleting)return;
+  let frame=0;
+  const move=event=>{
+   if(frame)return;
+   frame=requestAnimationFrame(()=>{
+    frame=0;
+    const box=root.current?.getBoundingClientRect();if(!box)return;
+    const scale=box.width/NOTE_WIDTH;
+    const dx=(event.clientX-box.left)/scale-HOLE.x,dy=(event.clientY-box.top)/scale-(HOLE.y-34),len=Math.hypot(dx,dy)||1;
+    setEye({x:dx/len*1.8,y:dy/len*1.8});
+   });
+  };
+  window.addEventListener('mousemove',move);
+  return ()=>{window.removeEventListener('mousemove',move);cancelAnimationFrame(frame);};
+ },[deleting]);
+ useEffect(()=>{
+  if(!menu)return;
+  menuRef.current?.querySelector('button')?.focus({preventScroll:true});
+  const close=()=>setMenu(null);
+  const outside=event=>{if(!menuRef.current?.contains(event.target))close();};
+  const escape=event=>{if(event.key==='Escape')close();};
+  window.addEventListener('blur',close);
+  document.addEventListener('pointerdown',outside,true);
+  document.addEventListener('keydown',escape);
+  return ()=>{window.removeEventListener('blur',close);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape);};
+ },[menu]);
+
+ function bounce(power=1){kickSquash(5*power);kickStem(9*power);kickHop(-170*power);}
+ function update(next){onNote?.({...note,...next});}
+ function toggleOpen(){
+  setMenu(null);
+  update({open:!note.open});
+  bounce(note.open?.7:1);
+ }
+ function toggleDelete(){
+  if(!items.length)return;
+  setEditing(null);
+  setDeleting(value=>!value);
+  kickStem(-8);kickSquash(2.5);
+ }
+ function burst(index){
+  const y=PAD+index*ROW+ROW/2,id=Date.now()+Math.random();
+  setSparks(list=>[...list,{id,y}]);
+  setTimeout(()=>setSparks(list=>list.filter(item=>item.id!==id)),700);
+ }
+ function check(item,index){
+  const done=!item.done,next=items.map(entry=>entry.id===item.id?{...entry,done}:entry);
+  update({items:next});
+  if(done){
+   burst(index);
+   const finished=next.every(entry=>entry.done);
+   bounce(finished?1.3:.45);
+  }else kickSquash(-2);
+ }
+ function eat(item){
+  if(eating)return;
+  setEating(item.id);
+  kickSquash(3);kickStem(6);
+  setTimeout(()=>{
+   setEating(null);
+   onNote?.(current=>({...current,items:current.items.filter(entry=>entry.id!==item.id)}));
+  },520);
+ }
+ function commitEdit(){
+  const current=editing;
+  if(!current)return;
+  setEditing(null);
+  const text=cleanText(current.text);
+  if(current.id==='new'){
+   if(!text)return;
+   update({items:[...items,{id:todoId(),text,done:false}].slice(0,MAX_TODOS)});
+   kickHop(-110);kickStem(5);
+   if(items.length+1<MAX_TODOS)setTimeout(()=>setEditing({id:'new',text:''}),0);
+  }else if(text)update({items:items.map(entry=>entry.id===current.id?{...entry,text}:entry)});
+ }
+
+ // Press on the apple: a clear movement drags the desktop window, a click
+ // unrolls / rolls up the note.
+ function down(event){
+  if(event.button!==0||event.target.closest('button,input,.note-menu'))return;
+  const part=event.target.closest('[data-part]')?.dataset.part;
+  if(!part)return;
+  event.preventDefault();
+  root.current.setPointerCapture(event.pointerId);
+  gesture.current={id:event.pointerId,x:event.screenX,y:event.screenY,part,moved:false};
+  kickSquash(1.6);
+ }
+ function move(event){
+  const current=gesture.current;
+  if(current?.id!==event.pointerId)return;
+  if(!(event.buttons&1)){end();return;}
+  if(!current.moved){
+   if(Math.hypot(event.screenX-current.x,event.screenY-current.y)<7)return;
+   current.moved=true;
+   if(drag){drag.drag('start');root.current.dataset.dragging='';}
+  }
+  drag?.drag('move');
+ }
+ function end(){
+  const current=gesture.current;
+  gesture.current=null;
+  if(current?.moved&&drag){drag.drag('end');delete root.current.dataset.dragging;kickSquash(-3);}
+  return current;
+ }
+ function up(event){
+  if(gesture.current?.id!==event.pointerId)return;
+  const current=end();
+  if(!current||current.moved)return;
+  if(preview){bounce(.8);onPlay?.();return;}
+  if(current.part==='spot'){toggleDelete();return;}
+  if(current.part==='worm'){setDeleting(false);kickStem(-6);return;}
+  if(current.part==='band')return;
+  if(deleting){setDeleting(false);return;}
+  toggleOpen();
+ }
+ useEffect(()=>drag?.onDragCancel?.(()=>{gesture.current=null;delete root.current?.dataset.dragging;}),[drag]);
+
+ const s=squash*.045,wobble=stem*1.6;
+ const bodyTransform=`translate(0 ${hop*.06}) translate(${CX} ${yb-6}) scale(${1+s} ${1-s}) translate(${-CX} ${-(yb-6)})`;
+ const menuList=[
+  {label:note.open?'收起便签':'展开便签',run:toggleOpen,show:!preview},
+  {label:deleting?'完成删除':'删除待办',run:()=>{if(!note.open)update({open:true});toggleDelete();},show:!preview&&items.length>0},
+  {label:'清除已完成',run:()=>{update({items:items.filter(item=>!item.done)});kickSquash(2);},show:!preview&&items.some(item=>item.done)},
+  ...menuItems.map(item=>({...item,show:true}))
+ ].filter(item=>item.show);
+
+ return <div ref={root} className="apple-note" data-preview={preview||undefined} data-deleting={deleting||undefined}
+  onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={end}
+  onContextMenu={event=>{
+   if(preview||!event.target.closest('[data-hit]'))return;
+   event.preventDefault();end();
+   const box=root.current.getBoundingClientRect();
+   setMenu({left:Math.max(6,Math.min(event.clientX-box.left,NOTE_WIDTH-150)),top:Math.max(6,Math.min(event.clientY-box.top,NOTE_HEIGHT-40*menuList.length-10))});
+  }}>
+  <svg className="note-svg" viewBox={`0 0 ${NOTE_WIDTH} ${NOTE_HEIGHT}`} width={NOTE_WIDTH} height={NOTE_HEIGHT} aria-hidden="true">
+   <defs>
+    <filter id={`rough${uid}`} x="-10%" y="-10%" width="120%" height="120%">
+     <feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="2" seed="4" result="noise"/>
+     <feDisplacementMap in="SourceGraphic" in2="noise" scale="4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id={`grain${uid}`} x="0" y="0" width="100%" height="100%">
+     <feTurbulence type="fractalNoise" baseFrequency="1.7" numOctaves="1" seed="9" result="noise"/>
+     <feColorMatrix in="noise" type="matrix" values="0 0 0 0 .1  0 0 0 0 .03  0 0 0 0 .02  0 0 0 -.7 .4" result="speck"/>
+     <feComposite in="speck" in2="SourceGraphic" operator="in" result="grain"/>
+     <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="grain"/></feMerge>
+    </filter>
+    <clipPath id={clipId} key={clipId}><path d={path}/></clipPath>
+    <clipPath id={`hole${uid}`}><rect x="-40" y="-90" width="80" height="92"/></clipPath>
+   </defs>
+   <g className="note-sway" style={{transformOrigin:`${CX}px ${yb}px`}}>
+    <g transform={bodyTransform}>
+     <g data-part="stem" data-hit="" transform={`rotate(${wobble} ${CX+1} ${TOP+14})`}>
+      <path d={`M${CX-3} ${TOP+16} C${CX} ${TOP+2} ${CX+9} ${TOP-14} ${CX+19} ${TOP-27} L${CX+27} ${TOP-21} C${CX+17} ${TOP-8} ${CX+8} ${TOP+4} ${CX+6} ${TOP+17} Z`}
+       fill="#5e9a8b" stroke="#1d1611" strokeWidth="2.6" strokeLinejoin="round" filter={`url(#rough${uid})`}/>
+     </g>
+     <path d={path} fill="#bd3c27" filter={`url(#grain${uid})`} data-part="body" data-hit=""/>
+     {bandShown>.5&&<g clipPath={`url(#${clipId})`}>
+      <rect x={CX-HALF-12} y={SIDE} width={HALF*2+24} height={bandShown} fill="#f6e3aa" filter={`url(#grain${uid})`} data-part="band" data-hit=""/>
+      <g filter={`url(#rough${uid})`} stroke="#1d1611" strokeWidth="2.6" fill="none">
+       <path d={`M${CX-HALF-12} ${SIDE}H${CX+HALF+12}`}/>
+       <path d={`M${CX-HALF-12} ${SIDE+bandShown}H${CX+HALF+12}`}/>
+      </g>
+     </g>}
+     <path d={path} fill="none" stroke="#1d1611" strokeWidth="3.4" strokeLinejoin="round" filter={`url(#rough${uid})`} pointerEvents="none"/>
+     {open&&roll>.4&&<ellipse data-part="spot" data-hit="" className="note-spot" cx={HOLE.x} cy={HOLE.y} rx={deleting?11:13} ry={deleting?7:8}
+      transform={`rotate(-32 ${HOLE.x} ${HOLE.y})`} fill={deleting?'#5b170d':'#922a1a'} opacity={Math.min(1,(roll-.4)*2.5)}>
+      <title>{items.length?'让小虫来吃掉待办':''}</title>
+     </ellipse>}
+     {worm>.02&&<g transform={`translate(${HOLE.x} ${HOLE.y})`} clipPath={`url(#hole${uid})`}>
+      <g transform={`translate(0 ${(1-worm)*58})`}>
+       <g className="note-worm" data-part="worm" data-hit="" data-chomp={eating?'':undefined}>
+        <path d="M-2 10 C-4 -6 0 -18 4 -27" fill="none" stroke="#1d1611" strokeWidth="13" strokeLinecap="round"/>
+        <path d="M-2 10 C-4 -6 0 -18 4 -27" fill="none" stroke="#8fbf9c" strokeWidth="9" strokeLinecap="round"/>
+        <path d="M-6 -4h7M-5 -13h7M-2 -21h6" stroke="#2d4a39" strokeWidth="1.5"/>
+        <g className="note-worm-head">
+         <circle cx="-1" cy="-33" r="5.4" fill="#fff" stroke="#1d1611" strokeWidth="1.7"/>
+         <circle cx="9" cy="-32" r="5.4" fill="#fff" stroke="#1d1611" strokeWidth="1.7"/>
+         <circle cx={-1+eye.x} cy={-33+eye.y} r="2.3" fill="#1d1611"/>
+         <circle cx={9+eye.x} cy={-32+eye.y} r="2.3" fill="#1d1611"/>
+         <path className="note-worm-mouth" d="M1 -24 q3 3 6 0" fill="none" stroke="#1d1611" strokeWidth="1.5" strokeLinecap="round"/>
+        </g>
+       </g>
+      </g>
+     </g>}
+     {open&&roll>.6&&<g className="note-face" stroke="#4a130b" strokeWidth="1.8" strokeLinecap="round" fill="none" opacity={Math.min(1,(roll-.6)*2.5)}>
+      {allDone?<><path d={`M${CX+52} ${E+30}l3 -3 3 3`}/><path d={`M${CX+66} ${E+30}l3 -3 3 3`}/></>
+       :peek?<><circle cx={CX+55} cy={E+28} r="1.3" fill="#4a130b" stroke="none"/><circle cx={CX+69} cy={E+28} r="1.3" fill="#4a130b" stroke="none"/></>
+       :<><path d={`M${CX+52} ${E+28}h5`}/><path d={`M${CX+66} ${E+28}h5`}/></>}
+      <path d={allDone?`M${CX+58} ${E+36}q3.5 3 7 0`:`M${CX+59} ${E+37}h5`}/>
+     </g>}
+     {bang>.02&&<text className="note-bang" x={CX} y={(TOP+yb)/2+12} textAnchor="middle"
+      transform={`translate(${CX} ${(TOP+yb)/2}) scale(${Math.max(0,bang)}) translate(${-CX} ${-(TOP+yb)/2})`}>!</text>}
+    </g>
+   </g>
+  </svg>
+  {open&&<>
+   <time className="note-date" style={{top:SIDE-20+hop*.06,opacity:Math.min(1,roll*1.6)}} dateTime={new Date().toISOString().slice(0,10)}>{today}</time>
+   <div className="note-band" data-hit="" data-part="band" style={{top:SIDE+hop*.06,height:bandShown}}>
+    <ol className="note-list" style={{opacity:Math.min(1,Math.max(0,(roll-.35)*2))}} aria-label="待办">
+     {items.map((item,index)=><li key={item.id} className="note-row" data-done={item.done||undefined} data-eating={eating===item.id||undefined}
+      style={{'--i':index}}>
+      <button type="button" className="note-box" disabled={!!eating}
+       aria-label={deleting?`删除：${item.text}`:item.done?`标为未完成：${item.text}`:`完成：${item.text}`}
+       onClick={()=>deleting?eat(item):check(item,index)}>
+       <Checkbox state={deleting?'delete':item.done?'done':'todo'}/>
+      </button>
+      {editing?.id===item.id?<input ref={inputRef} className="note-input" value={editing.text} maxLength={20} aria-label="编辑待办"
+        onChange={event=>setEditing({...editing,text:event.target.value})} onBlur={commitEdit}
+        onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)commitEdit();if(event.key==='Escape')setEditing(null);}}/>
+       :<span className="note-text" title="双击编辑" onDoubleClick={()=>{if(!deleting)setEditing({id:item.id,text:item.text});}}>{item.text}</span>}
+     </li>)}
+     {editing?.id==='new'?<li className="note-row note-new">
+      <span className="note-plus" aria-hidden="true">+</span>
+      <input ref={inputRef} className="note-input" value={editing.text} maxLength={20} placeholder="写点什么…" aria-label="新待办"
+       onChange={event=>setEditing({...editing,text:event.target.value})} onBlur={commitEdit}
+       onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)commitEdit();if(event.key==='Escape')setEditing(null);}}/>
+     </li>:canAdd&&<li className="note-row note-new">
+      <button type="button" className="note-add" onClick={()=>setEditing({id:'new',text:''})}>
+       <span className="note-plus" aria-hidden="true">+</span>{items.length?'再加一条':'添加待办'}
+      </button>
+     </li>}
+    </ol>
+    {sparks.map(spark=><span key={spark.id} className="note-sparks" style={{top:spark.y}} aria-hidden="true">
+     {[0,1,2,3,4,5].map(n=><i key={n} style={{'--a':`${n*60+15}deg`}}/>)}
+    </span>)}
+   </div>
+  </>}
+  {!preview&&<button type="button" className="note-sr" onClick={toggleOpen}>{note.open?'收起便签':'展开便签'}</button>}
+  {menu&&<div ref={menuRef} className="note-menu" role="menu" aria-label="便签菜单" data-hit="" style={menu}>
+   {menuList.map(item=><button key={item.label} type="button" role="menuitem" onClick={()=>{setMenu(null);item.run();}}>{item.label}</button>)}
+  </div>}
+ </div>;
+}
