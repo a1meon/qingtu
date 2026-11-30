@@ -6,7 +6,7 @@ import './apple-note.css';
 // 苹果便签: a hand-drawn apple that unrolls a todo strip. Fixed colours (it
 // floats over arbitrary desktops); geometry is in CSS pixels of a 300×450 box.
 export const NOTE_WIDTH=300,NOTE_HEIGHT=450;
-const CX=150,TOP=78,SIDE=TOP+70,HALF=113,BOTTOM=102,ROW=24,PAD=9,CLOSED_MID=14,MIN_BAND=34;
+const CX=150,TOP=78,SIDE=TOP+70,HALF=113,BOTTOM=102,ROW=24,PAD=9,CLOSED_MID=14,MIN_BAND=34,VISIBLE_ROWS=6.5;
 const HOLE={x:CX-70,y:TOP+36};
 
 const mirror=([x,y])=>[2*CX-x,y];
@@ -44,11 +44,12 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  const [deleting,setDeleting]=useState(false),[editing,setEditing]=useState(null),[eating,setEating]=useState(null);
  const [sparks,setSparks]=useState([]),[peek,setPeek]=useState(false),[menu,setMenu]=useState(null),[eye,setEye]=useState({x:0,y:0});
  const [today,setToday]=useState(()=>noteDate());
- const root=useRef(null),gesture=useRef(null),menuRef=useRef(null),inputRef=useRef(null);
+ const root=useRef(null),gesture=useRef(null),menuRef=useRef(null),inputRef=useRef(null),listRef=useRef(null);
  const items=note.items,open=note.open&&!preview;
  const canAdd=items.length<MAX_TODOS&&!deleting;
  const rows=items.length+(canAdd||editing?.id==='new'?1:0);
- const bandHeight=Math.max(MIN_BAND,PAD*2+Math.max(1,rows)*ROW);
+ // Beyond six and a half rows the strip stops growing and scrolls.
+ const bandHeight=Math.max(MIN_BAND,PAD*2+Math.min(VISIBLE_ROWS,Math.max(1,rows))*ROW);
  const [mid]=useSpring(open?bandHeight:CLOSED_MID,150,15);
  const [roll]=useSpring(open?1:0,open?120:260,open?13:24);
  const [squash,kickSquash]=useSpring(0,320,11);
@@ -80,7 +81,11 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  },[open,pending,preview,kickBang,kickStem]);
  useEffect(()=>{if(!open){setDeleting(false);setEditing(null);}},[open]);
  useEffect(()=>{if(!items.length)setDeleting(false);},[items.length]);
- useEffect(()=>{if(editing)inputRef.current?.focus({preventScroll:true});},[editing?.id]);
+ useEffect(()=>{
+  if(!editing)return;
+  inputRef.current?.focus({preventScroll:true});
+  if(editing.id==='new'){const list=listRef.current;if(list)list.scrollTop=list.scrollHeight;}
+ },[editing?.id]);
  // Googly eyes follow the pointer (forwarded mouse-moves arrive even while
  // the desktop window lets clicks pass through).
  useEffect(()=>{
@@ -125,7 +130,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
   kickStem(-8);kickSquash(2.5);
  }
  function burst(index){
-  const y=PAD+index*ROW+ROW/2,id=Date.now()+Math.random();
+  const y=PAD+index*ROW+ROW/2-(listRef.current?.scrollTop||0),id=Date.now()+Math.random();
   setSparks(list=>[...list,{id,y}]);
   setTimeout(()=>setSparks(list=>list.filter(item=>item.id!==id)),700);
  }
@@ -157,6 +162,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
    update({items:[...items,{id:todoId(),text,done:false}].slice(0,MAX_TODOS)});
    kickHop(-110);kickStem(5);
    if(items.length+1<MAX_TODOS)setTimeout(()=>setEditing({id:'new',text:''}),0);
+   requestAnimationFrame(()=>{const list=listRef.current;if(list)list.scrollTop=list.scrollHeight;});
   }else if(text)update({items:items.map(entry=>entry.id===current.id?{...entry,text}:entry)});
  }
 
@@ -164,6 +170,8 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  // unrolls / rolls up the note.
  function down(event){
   if(event.button!==0||event.target.closest('button,input,.note-menu'))return;
+  // Presses on the strip's scrollbar scroll; they never drag.
+  if(event.target.classList?.contains('note-list')&&event.offsetX>=event.target.clientWidth)return;
   const part=event.target.closest('[data-part]')?.dataset.part;
   if(!part)return;
   event.preventDefault();
@@ -280,11 +288,11 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
    </g>
   </svg>
   {open&&<>
-   <time className="note-date" style={{top:SIDE-20+hop*.06,opacity:Math.min(1,roll*1.6)}} dateTime={new Date().toISOString().slice(0,10)}>{today}</time>
+   <time className="note-date" style={{top:SIDE-22+hop*.06,opacity:Math.min(1,roll*1.6)}} dateTime={new Date().toISOString().slice(0,10)}>{today}</time>
    <div className="note-band" data-hit="" data-part="band" style={{top:SIDE+hop*.06,height:bandShown}}>
-    <ol className="note-list" style={{opacity:Math.min(1,Math.max(0,(roll-.35)*2))}} aria-label="待办">
+    <ol ref={listRef} className="note-list" style={{height:bandShown,opacity:Math.min(1,Math.max(0,(roll-.35)*2))}} aria-label="待办">
      {items.map((item,index)=><li key={item.id} className="note-row" data-done={item.done||undefined} data-eating={eating===item.id||undefined}
-      style={{'--i':index}}>
+      style={{'--i':Math.min(index,8)}}>
       <button type="button" className="note-box" disabled={!!eating}
        aria-label={deleting?`删除：${item.text}`:item.done?`标为未完成：${item.text}`:`完成：${item.text}`}
        onClick={()=>deleting?eat(item):check(item,index)}>

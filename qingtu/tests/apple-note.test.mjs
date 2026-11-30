@@ -8,7 +8,8 @@ test('苹果便签 keeps only valid, unique, trimmed todos', () => {
   ...Array.from({length:10},(_,i)=>({id:'x'+i,text:'事'+i}))];
  const note=normalizeNote({open:true,items});
  assert.equal(note.open,true);
- assert.equal(note.items.length,MAX_TODOS);
+ assert.equal(note.items.length,11);
+ assert.ok(MAX_TODOS>=100);
  assert.deepEqual(note.items[0],{id:'a',text:'给猫咪换水',done:true});
  assert.equal(note.items[1].done,false);
  assert.deepEqual(normalizeNote(null),{open:false,items:[]});

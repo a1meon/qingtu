@@ -1,7 +1,8 @@
 // 苹果便签 state: the todo list and whether the note is unrolled. Shared
 // through localStorage, so the desktop widget and the in-app preview agree.
 export const NOTE_KEY='qingtu.note.v1';
-export const MAX_TODOS=6;
+// No practical cap: the strip scrolls. The bound only guards storage.
+export const MAX_TODOS=500;
 export const MAX_TEXT=14;
 
 export function cleanText(value){
