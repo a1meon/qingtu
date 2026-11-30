@@ -4,23 +4,27 @@ import {MAX_TODOS,cleanText,noteDate,todoId} from './apple-note-store.js';
 import './apple-note.css';
 
 // 苹果便签: a hand-drawn apple that unrolls a todo strip. Fixed colours (it
-// floats over arbitrary desktops); geometry is in CSS pixels of a 300×450 box.
-export const NOTE_WIDTH=300,NOTE_HEIGHT=450;
-const CX=150,TOP=78,SIDE=TOP+70,HALF=113,BOTTOM=102,ROW=24,PAD=9,CLOSED_MID=14,MIN_BAND=34,VISIBLE_ROWS=6.5;
-const HOLE={x:CX-70,y:TOP+36};
+// floats over arbitrary desktops); geometry is in CSS pixels of a 320×410 box.
+export const NOTE_WIDTH=320,NOTE_HEIGHT=410;
+const CX=NOTE_WIDTH/2,TOP=70,ROW=24,PAD=9,CLOSED_MID=0,MIN_BAND=34,VISIBLE_ROWS=5;
+// Apple proportions (after the reference drawing): shoulders on either side
+// of a stem notch, widest about 42% down, then tapering to two soft lobes.
+// The apple grows wider as it grows taller so it stays round; the strip sits
+// across the widest part.
+function geom(band){
+ const H=192+band*.9,W=116+band*.24,top=TOP+H*.3+(1-Math.min(1,band/60))*(H*.42-band/2-H*.3);
+ return {H,W,top,bottom:top+band,yb:TOP+H,dip:TOP+H*.07,hole:{x:CX-W*.55,y:TOP+H*.17}};
+}
 
 const mirror=([x,y])=>[2*CX-x,y];
 const pt=([x,y])=>`${x.toFixed(1)} ${y.toFixed(1)}`;
-function applePath(mid){
- // Sides bow out a little as the strip grows; tangents stay continuous.
- const E=SIDE+mid,yb=E+BOTTOM,start=[CX,TOP+14],bulge=Math.min(5,mid*.032);
+function applePath({H,W,yb,dip}){
+ const wide=TOP+H*.42,start=[CX,dip];
  const segs=[
-  [[CX+18,TOP-5],[CX+64,TOP-13],[CX+93,TOP+7]],
-  [[CX+111,TOP+21],[CX+HALF-bulge,SIDE-32],[CX+HALF,SIDE]],
-  [[CX+HALF+bulge,SIDE+mid*.35],[CX+HALF+bulge,E-mid*.35],[CX+HALF,E]],
-  [[CX+HALF-bulge,E+50],[CX+96,yb-22],[CX+70,yb-5]],
-  [[CX+50,yb+6],[CX+27,yb+3],[CX+10,yb-7]],
-  [[CX+5,yb-10],[CX+2,yb-10],[CX,yb-10]]
+  [[CX+W*.1,TOP+H*.005],[CX+W*.28,TOP],[CX+W*.5,TOP]],
+  [[CX+W*.84,TOP],[CX+W,TOP+H*.17],[CX+W,wide]],
+  [[CX+W,TOP+H*.72],[CX+W*.76,yb],[CX+W*.44,yb]],
+  [[CX+W*.24,yb],[CX+W*.11,yb-H*.035],[CX,yb-H*.035]]
  ];
  let d=`M${pt(start)}`;
  for(const [a,b,c] of segs)d+=`C${pt(a)} ${pt(b)} ${pt(c)}`;
@@ -54,6 +58,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  // Beyond six and a half rows the strip stops growing and scrolls.
  const bandHeight=Math.max(MIN_BAND,PAD*2+Math.min(VISIBLE_ROWS,Math.max(1,rows))*ROW);
  const [mid]=useSpring(open?bandHeight:CLOSED_MID,150,15);
+ const midRef=useRef(mid);midRef.current=mid;
  const [roll]=useSpring(open?1:0,open?120:260,open?13:24);
  const [squash,kickSquash]=useSpring(0,320,11);
  const [stem,kickStem]=useSpring(0,220,6);
@@ -62,8 +67,8 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  const pending=items.filter(item=>!item.done).length;
  const allDone=items.length>0&&!pending;
  const [bang,kickBang]=useSpring(!open&&pending?1:0,240,12);
- const E=SIDE+mid,yb=E+BOTTOM;
- const path=applePath(mid);
+ const g=geom(mid),{W,yb}=g,SIDE=g.top,E=g.bottom,HOLE=g.hole,FX=CX+W*.38;
+ const path=applePath(g);
  const bandShown=Math.max(0,mid*roll);
  // A fresh clip id per shape: Chrome does not repaint a clip whose path changes.
  const clipId=`apple${uid}-${Math.round(mid*4)}-${Math.round(squash*20)}`;
@@ -100,7 +105,8 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
     frame=0;
     const box=root.current?.getBoundingClientRect();if(!box)return;
     const scale=box.width/NOTE_WIDTH;
-    const dx=(event.clientX-box.left)/scale-HOLE.x,dy=(event.clientY-box.top)/scale-(HOLE.y-34),len=Math.hypot(dx,dy)||1;
+    const hole=geom(midRef.current).hole;
+    const dx=(event.clientX-box.left)/scale-hole.x,dy=(event.clientY-box.top)/scale-(hole.y-34),len=Math.hypot(dx,dy)||1;
     setEye({x:dx/len*1.8,y:dy/len*1.8});
    });
   };
@@ -217,7 +223,9 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  // Press on the apple: a clear movement drags the desktop window, a click
  // unrolls / rolls up the note.
  function down(event){
-  if(event.button!==0||event.target.closest('button,input,.note-menu'))return;
+  // The strip's text and controls take their own clicks (edit, tick,
+  // reorder); only the drawn apple starts a drag or a roll.
+  if(event.button!==0||event.target.closest('button,input,.note-menu,.note-band'))return;
   // Presses on the strip's scrollbar scroll; they never drag.
   if(event.target.classList?.contains('note-list')&&event.offsetX>=event.target.clientWidth)return;
   const part=event.target.closest('[data-part]')?.dataset.part;
@@ -291,16 +299,16 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
    </defs>
    <g className="note-sway" style={{transformOrigin:`${CX}px ${yb}px`}}>
     <g transform={bodyTransform}>
-     <g data-part="stem" data-hit="" transform={`rotate(${wobble} ${CX+1} ${TOP+14})`}>
+     <g data-part="stem" data-hit="" transform={`translate(0 ${g.dip-TOP-14}) rotate(${wobble} ${CX+1} ${TOP+14})`}>
       <path d={`M${CX-3} ${TOP+16} C${CX} ${TOP+2} ${CX+9} ${TOP-14} ${CX+19} ${TOP-27} L${CX+27} ${TOP-21} C${CX+17} ${TOP-8} ${CX+8} ${TOP+4} ${CX+6} ${TOP+17} Z`}
        fill="#5e9a8b" stroke="#1d1611" strokeWidth="2.6" strokeLinejoin="round" filter={`url(#rough${uid})`}/>
      </g>
      <path d={path} fill="#bd3c27" filter={`url(#grain${uid})`} data-part="body" data-hit=""/>
      {bandShown>.5&&<g clipPath={`url(#${clipId})`}>
-      <rect x={CX-HALF-12} y={SIDE} width={HALF*2+24} height={bandShown} fill="#f6e3aa" filter={`url(#grain${uid})`} data-part="band" data-hit=""/>
+      <rect x={CX-W-12} y={SIDE} width={W*2+24} height={bandShown} fill="#f6e3aa" filter={`url(#grain${uid})`} data-part="band" data-hit=""/>
       <g filter={`url(#rough${uid})`} stroke="#1d1611" strokeWidth="2.6" fill="none">
-       <path d={`M${CX-HALF-12} ${SIDE}H${CX+HALF+12}`}/>
-       <path d={`M${CX-HALF-12} ${SIDE+bandShown}H${CX+HALF+12}`}/>
+       <path d={`M${CX-W-12} ${SIDE}H${CX+W+12}`}/>
+       <path d={`M${CX-W-12} ${SIDE+bandShown}H${CX+W+12}`}/>
       </g>
      </g>}
      <path d={path} fill="none" stroke="#1d1611" strokeWidth="3.4" strokeLinejoin="round" filter={`url(#rough${uid})`} pointerEvents="none"/>
@@ -325,19 +333,19 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
       </g>
      </g>}
      {open&&roll>.6&&<g className="note-face" stroke="#4a130b" strokeWidth="1.8" strokeLinecap="round" fill="none" opacity={Math.min(1,(roll-.6)*2.5)}>
-      {allDone?<><path d={`M${CX+52} ${E+30}l3 -3 3 3`}/><path d={`M${CX+66} ${E+30}l3 -3 3 3`}/></>
-       :peek?<><circle cx={CX+55} cy={E+28} r="1.3" fill="#4a130b" stroke="none"/><circle cx={CX+69} cy={E+28} r="1.3" fill="#4a130b" stroke="none"/></>
-       :<><path d={`M${CX+52} ${E+28}h5`}/><path d={`M${CX+66} ${E+28}h5`}/></>}
-      <path d={allDone?`M${CX+58} ${E+36}q3.5 3 7 0`:`M${CX+59} ${E+37}h5`}/>
+      {allDone?<><path d={`M${FX} ${E+30}l3 -3 3 3`}/><path d={`M${FX+14} ${E+30}l3 -3 3 3`}/></>
+       :peek?<><circle cx={FX+3} cy={E+28} r="1.3" fill="#4a130b" stroke="none"/><circle cx={FX+17} cy={E+28} r="1.3" fill="#4a130b" stroke="none"/></>
+       :<><path d={`M${FX} ${E+28}h5`}/><path d={`M${FX+14} ${E+28}h5`}/></>}
+      <path d={allDone?`M${FX+6} ${E+36}q3.5 3 7 0`:`M${FX+7} ${E+37}h5`}/>
      </g>}
-     {bang>.02&&<text className="note-bang" x={CX} y={(TOP+yb)/2+12} textAnchor="middle"
-      transform={`translate(${CX} ${(TOP+yb)/2}) scale(${Math.max(0,bang)}) translate(${-CX} ${-(TOP+yb)/2})`}>!</text>}
+     {bang>.02&&<text className="note-bang" x={CX} y={TOP+g.H*.45+12} textAnchor="middle"
+      transform={`translate(${CX} ${TOP+g.H*.45}) scale(${Math.max(0,bang)}) translate(${-CX} ${-(TOP+g.H*.45)})`}>!</text>}
     </g>
    </g>
   </svg>
   {open&&<>
-   <time className="note-date" style={{top:SIDE-22+hop*.06,opacity:Math.min(1,roll*1.6)}} dateTime={new Date().toISOString().slice(0,10)}>{today}</time>
-   <div className="note-band" data-hit="" data-part="band" style={{top:SIDE+hop*.06,height:bandShown}}>
+   <time className="note-date" style={{right:NOTE_WIDTH-(CX+W*.74),top:SIDE-22+hop*.06,opacity:Math.min(1,roll*1.6)}} dateTime={new Date().toISOString().slice(0,10)}>{today}</time>
+   <div className="note-band" data-hit="" data-part="band" style={{left:CX-W,width:W*2,top:SIDE+hop*.06,height:bandShown}}>
     <ol ref={listRef} className="note-list" style={{height:bandShown,opacity:Math.min(1,Math.max(0,(roll-.35)*2))}} aria-label="待办">
      {items.map((item,index)=><li key={item.id} className="note-row" data-done={item.done||undefined} data-eating={eating===item.id||undefined}
       data-lifted={lift?.id===item.id||undefined} style={{'--i':Math.min(index,8),...(lift?.id===item.id&&{transform:`translateY(${lift.dy}px) rotate(-1.5deg)`})}}>
