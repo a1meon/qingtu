@@ -44,6 +44,9 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  const [deleting,setDeleting]=useState(false),[editing,setEditing]=useState(null),[eating,setEating]=useState(null);
  const [sparks,setSparks]=useState([]),[peek,setPeek]=useState(false),[menu,setMenu]=useState(null),[eye,setEye]=useState({x:0,y:0});
  const [today,setToday]=useState(()=>noteDate());
+ const [lift,setLiftState]=useState(null),liftRef=useRef(null),itemsRef=useRef(note.items);
+ itemsRef.current=note.items;
+ const setLift=value=>{liftRef.current=value;setLiftState(value);};
  const root=useRef(null),gesture=useRef(null),menuRef=useRef(null),inputRef=useRef(null),listRef=useRef(null);
  const items=note.items,open=note.open&&!preview;
  const canAdd=items.length<MAX_TODOS&&!deleting;
@@ -164,6 +167,51 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
    if(items.length+1<MAX_TODOS)setTimeout(()=>setEditing({id:'new',text:''}),0);
    requestAnimationFrame(()=>{const list=listRef.current;if(list)list.scrollTop=list.scrollHeight;});
   }else if(text)update({items:items.map(entry=>entry.id===current.id?{...entry,text}:entry)});
+ }
+
+ // Reorder: drag a row's grip (or press ↑/↓ on it); rows swap as the lifted
+ // one passes a neighbour's midpoint.
+ function moveItem(id,delta){
+  const reorder=list=>{
+   const from=list.findIndex(item=>item.id===id),to=from+delta;
+   if(from<0||to<0||to>=list.length)return list;
+   const next=[...list],[item]=next.splice(from,1);next.splice(to,0,item);
+   return next;
+  };
+  // Track the order right away so quick successive swaps see it.
+  itemsRef.current=reorder(itemsRef.current);
+  onNote?.(current=>({...current,items:reorder(current.items)}));
+ }
+ function scale(){const box=root.current?.getBoundingClientRect();return box?box.width/NOTE_WIDTH:1;}
+ function gripDown(event,item){
+  if(event.button!==0)return;
+  event.stopPropagation();event.preventDefault();
+  try{event.currentTarget.setPointerCapture(event.pointerId);}catch{}
+  setLift({id:item.id,pointer:event.pointerId,y:event.clientY,dy:0,scroll:listRef.current?.scrollTop||0});
+  kickStem(4);
+ }
+ function gripMove(event){
+  const lift=liftRef.current,items=itemsRef.current;
+  if(!lift||lift.pointer!==event.pointerId)return;
+  event.stopPropagation();
+  const list=listRef.current,box=list?.getBoundingClientRect();
+  // Near the strip's edges the list scrolls under the lifted row.
+  if(list&&box){
+   if(event.clientY<box.top+14)list.scrollTop-=6;
+   else if(event.clientY>box.bottom-14)list.scrollTop+=6;
+  }
+  const scrolled=(list?.scrollTop||0)-lift.scroll;
+  let dy=(event.clientY-lift.y)/scale()+scrolled,y=lift.y;
+  const index=items.findIndex(item=>item.id===lift.id);
+  if(dy>ROW/2&&index<items.length-1){moveItem(lift.id,1);y+=ROW*scale();dy-=ROW;}
+  else if(dy<-ROW/2&&index>0){moveItem(lift.id,-1);y-=ROW*scale();dy+=ROW;}
+  setLift({...lift,y,dy});
+ }
+ function gripUp(event){
+  const lift=liftRef.current;
+  if(!lift||lift.pointer!==event.pointerId)return;
+  event.stopPropagation();
+  setLift(null);kickHop(-60);
  }
 
  // Press on the apple: a clear movement drags the desktop window, a click
@@ -292,7 +340,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
    <div className="note-band" data-hit="" data-part="band" style={{top:SIDE+hop*.06,height:bandShown}}>
     <ol ref={listRef} className="note-list" style={{height:bandShown,opacity:Math.min(1,Math.max(0,(roll-.35)*2))}} aria-label="待办">
      {items.map((item,index)=><li key={item.id} className="note-row" data-done={item.done||undefined} data-eating={eating===item.id||undefined}
-      style={{'--i':Math.min(index,8)}}>
+      data-lifted={lift?.id===item.id||undefined} style={{'--i':Math.min(index,8),...(lift?.id===item.id&&{transform:`translateY(${lift.dy}px) rotate(-1.5deg)`})}}>
       <button type="button" className="note-box" disabled={!!eating}
        aria-label={deleting?`删除：${item.text}`:item.done?`标为未完成：${item.text}`:`完成：${item.text}`}
        onClick={()=>deleting?eat(item):check(item,index)}>
@@ -301,7 +349,12 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
       {editing?.id===item.id?<input ref={inputRef} className="note-input" value={editing.text} maxLength={20} aria-label="编辑待办"
         onChange={event=>setEditing({...editing,text:event.target.value})} onBlur={commitEdit}
         onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)commitEdit();if(event.key==='Escape')setEditing(null);}}/>
-       :<span className="note-text" title={`${item.text}（双击编辑）`} onDoubleClick={()=>{if(!deleting)setEditing({id:item.id,text:item.text});}}>{item.text}</span>}
+       :<span className="note-text" title={deleting?item.text:`${item.text}（点击编辑）`} onClick={()=>{if(!deleting&&!lift)setEditing({id:item.id,text:item.text});}}>{item.text}</span>}
+      {!deleting&&items.length>1&&editing?.id!==item.id&&<button type="button" className="note-grip" aria-label={`调整顺序：${item.text}，按上下方向键移动`} title="拖动调整顺序"
+       onPointerDown={event=>gripDown(event,item)} onPointerMove={gripMove} onPointerUp={gripUp} onPointerCancel={gripUp}
+       onKeyDown={event=>{if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();moveItem(item.id,event.key==='ArrowUp'?-1:1);}}}>
+       <svg viewBox="0 0 8 12" aria-hidden="true"><path d="M1 1h2v2H1zM5 1h2v2H5zM1 5h2v2H1zM5 5h2v2H5zM1 9h2v2H1zM5 9h2v2H5z"/></svg>
+      </button>}
      </li>)}
      {editing?.id==='new'?<li className="note-row note-new">
       <span className="note-plus" aria-hidden="true">+</span>
