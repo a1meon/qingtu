@@ -4,9 +4,9 @@ import {MAX_TODOS,cleanText,noteDate,todoId} from './apple-note-store.js';
 import './apple-note.css';
 
 // 苹果便签: a hand-drawn apple that unrolls a todo strip. Fixed colours (it
-// floats over arbitrary desktops); geometry is in CSS pixels of a 300×430 box.
-export const NOTE_WIDTH=300,NOTE_HEIGHT=430;
-const CX=150,TOP=78,SIDE=TOP+70,HALF=113,BOTTOM=102,ROW=21,PAD=9,CLOSED_MID=34;
+// floats over arbitrary desktops); geometry is in CSS pixels of a 300×450 box.
+export const NOTE_WIDTH=300,NOTE_HEIGHT=450;
+const CX=150,TOP=78,SIDE=TOP+70,HALF=113,BOTTOM=102,ROW=24,PAD=9,CLOSED_MID=14,MIN_BAND=34;
 const HOLE={x:CX-70,y:TOP+36};
 
 const mirror=([x,y])=>[2*CX-x,y];
@@ -48,7 +48,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  const items=note.items,open=note.open&&!preview;
  const canAdd=items.length<MAX_TODOS&&!deleting;
  const rows=items.length+(canAdd||editing?.id==='new'?1:0);
- const bandHeight=Math.max(CLOSED_MID,PAD*2+Math.max(1,rows)*ROW);
+ const bandHeight=Math.max(MIN_BAND,PAD*2+Math.max(1,rows)*ROW);
  const [mid]=useSpring(open?bandHeight:CLOSED_MID,150,15);
  const [roll]=useSpring(open?1:0,open?120:260,open?13:24);
  const [squash,kickSquash]=useSpring(0,320,11);
@@ -293,7 +293,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
       {editing?.id===item.id?<input ref={inputRef} className="note-input" value={editing.text} maxLength={20} aria-label="编辑待办"
         onChange={event=>setEditing({...editing,text:event.target.value})} onBlur={commitEdit}
         onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)commitEdit();if(event.key==='Escape')setEditing(null);}}/>
-       :<span className="note-text" title="双击编辑" onDoubleClick={()=>{if(!deleting)setEditing({id:item.id,text:item.text});}}>{item.text}</span>}
+       :<span className="note-text" title={`${item.text}（双击编辑）`} onDoubleClick={()=>{if(!deleting)setEditing({id:item.id,text:item.text});}}>{item.text}</span>}
      </li>)}
      {editing?.id==='new'?<li className="note-row note-new">
       <span className="note-plus" aria-hidden="true">+</span>

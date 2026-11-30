@@ -61,7 +61,7 @@ async function start(options={}) {
   // Desktop widgets (苹果便签) float in their own click-through window.
   const note=require('./toy-window.cjs').createToyWindow({index,owner:mainWindow,
     notify:state=>sendToMain('qingtu:note-state',state),hidden:options.hidden,offscreen:options.offscreen===true,
-    catalog:require('./widget-catalog.json'),view:'note',width:300,height:430,title:'苹果便签',preload:'note-preload.cjs',channel:'qingtu:note'});
+    catalog:require('./widget-catalog.json'),view:'note',width:300,height:450,title:'苹果便签',preload:'note-preload.cjs',channel:'qingtu:note'});
   ipcMain.handle('qingtu:note-kind',event=>{
     if(!note.validSender(event))throw new Error('无效窗口');
     return note.state().kind;
