@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {useSpring} from './useSpring.js';
 import {MAX_TODOS,cleanText,noteDate,todoId} from './apple-note-store.js';
 import './apple-note.css';
@@ -35,6 +35,21 @@ function applePath({H,W,yb,dip}){
  return d+'Z';
 }
 
+// x of the apple's right edge at height y (samples the side curves), so the
+// scroll thumb can hug the outline.
+function sideX(g,y){
+ const {H,W,yb}=g,wide=TOP+H*.42;
+ const curves=[[[CX+W*.5,TOP],[CX+W*.84,TOP],[CX+W,TOP+H*.17],[CX+W,wide]],[[CX+W,wide],[CX+W,TOP+H*.72],[CX+W*.76,yb],[CX+W*.44,yb]]];
+ let last=null;
+ for(const [p0,p1,p2,p3] of curves)for(let i=0;i<=24;i++){
+  const t=i/24,u=1-t,b=[u*u*u,3*u*u*t,3*u*t*t,t*t*t];
+  const x=b[0]*p0[0]+b[1]*p1[0]+b[2]*p2[0]+b[3]*p3[0],py=b[0]*p0[1]+b[1]*p1[1]+b[2]*p2[1]+b[3]*p3[1];
+  if(last&&py>=y&&last[1]<=y){const k=(y-last[1])/((py-last[1])||1);return last[0]+(x-last[0])*k;}
+  last=[x,py];
+ }
+ return CX+W;
+}
+
 function Checkbox({state}){
  return <svg className="note-check" viewBox="0 0 12 12" aria-hidden="true">
   <rect x="1" y="1" width="10" height="10" fill="#fbf0c8" stroke="#3a2b1f" strokeWidth="1.6"/>
@@ -48,6 +63,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  const [deleting,setDeleting]=useState(false),[editing,setEditing]=useState(null),[eating,setEating]=useState(null);
  const [sparks,setSparks]=useState([]),[peek,setPeek]=useState(false),[menu,setMenu]=useState(null),[eye,setEye]=useState({x:0,y:0});
  const [today,setToday]=useState(()=>noteDate());
+ const [scroll,setScroll]=useState({top:0,height:0,client:0}),thumbDrag=useRef(null);
  const [lift,setLiftState]=useState(null),liftRef=useRef(null),itemsRef=useRef(note.items);
  itemsRef.current=note.items;
  const setLift=value=>{liftRef.current=value;setLiftState(value);};
@@ -73,6 +89,13 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
  // A fresh clip id per shape: Chrome does not repaint a clip whose path changes.
  const clipId=`apple${uid}-${Math.round(mid*4)}-${Math.round(squash*20)}`;
 
+ function measure(){
+  const list=listRef.current;
+  if(!list)return;
+  const next={top:list.scrollTop,height:list.scrollHeight,client:list.clientHeight};
+  setScroll(current=>current.top===next.top&&current.height===next.height&&current.client===next.client?current:next);
+ }
+ useLayoutEffect(measure);
  // Midnight rollover, an occasional peek of the face, and the "!" nudge.
  useEffect(()=>{const timer=setInterval(()=>setToday(noteDate()),60000);return ()=>clearInterval(timer);},[]);
  useEffect(()=>{
@@ -346,7 +369,7 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
   {open&&<>
    <time className="note-date" style={{right:NOTE_WIDTH-(CX+W*.74),top:SIDE-22+hop*.06,opacity:Math.min(1,roll*1.6)}} dateTime={new Date().toISOString().slice(0,10)}>{today}</time>
    <div className="note-band" data-hit="" data-part="band" style={{left:CX-W,width:W*2,top:SIDE+hop*.06,height:bandShown}}>
-    <ol ref={listRef} className="note-list" style={{height:bandShown,opacity:Math.min(1,Math.max(0,(roll-.35)*2))}} aria-label="待办">
+    <ol ref={listRef} className="note-list" onScroll={measure} style={{height:bandShown,opacity:Math.min(1,Math.max(0,(roll-.35)*2))}} aria-label="待办">
      {items.map((item,index)=><li key={item.id} className="note-row" data-done={item.done||undefined} data-eating={eating===item.id||undefined}
       data-lifted={lift?.id===item.id||undefined} style={{'--i':Math.min(index,8),...(lift?.id===item.id&&{transform:`translateY(${lift.dy}px) rotate(-1.5deg)`})}}>
       <button type="button" className="note-box" disabled={!!eating}
@@ -375,6 +398,35 @@ export function AppleNote({note,onNote,drag,preview=false,menuItems=[],onPlay}){
       </button>
      </li>}
     </ol>
+    {scroll.height>scroll.client+1&&bandShown>40&&(()=>{
+     // A sketched thumb hugging the apple's right edge, like a second pencil line.
+     const track=bandShown-16,len=Math.max(22,track*scroll.client/scroll.height);
+     const at=8+(track-len)*Math.min(1,scroll.top/Math.max(1,scroll.height-scroll.client));
+     const line=(from,to)=>{let d='';for(let y=from;y<=to+.1;y+=3){const x=sideX(g,SIDE+Math.min(y,to))-(CX-W)-11;d+=(d?'L':'M')+x.toFixed(1)+' '+Math.min(y,to).toFixed(1);}return d;};
+     const grab=event=>{
+      if(event.button!==0)return;
+      event.stopPropagation();event.preventDefault();
+      try{event.currentTarget.setPointerCapture(event.pointerId);}catch{}
+      thumbDrag.current={id:event.pointerId,y:event.clientY,top:listRef.current?.scrollTop||0,ratio:(scroll.height-scroll.client)/Math.max(1,track-len)};
+     };
+     const slide=event=>{
+      const drag=thumbDrag.current;
+      if(drag?.id!==event.pointerId||!listRef.current)return;
+      listRef.current.scrollTop=drag.top+(event.clientY-drag.y)/scale()*drag.ratio;
+     };
+     const release=event=>{if(thumbDrag.current?.id===event.pointerId)thumbDrag.current=null;};
+     return <svg className="note-scroll" width={W*2} height={bandShown} aria-hidden="true">
+      <filter id={`scrollRough${uid}`} filterUnits="userSpaceOnUse" x="-20" y="-20" width={W*2+40} height={bandShown+40}>
+       <feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="2" seed="4" result="noise"/>
+       <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+      <path d={line(8,8+track)} className="note-scroll-track"/>
+      <g className="note-scroll-thumb" onPointerDown={grab} onPointerMove={slide} onPointerUp={release} onPointerCancel={release}>
+       <path d={line(at,at+len)} className="note-scroll-hit"/>
+       <path d={line(at,at+len)} className="note-scroll-ink" filter={`url(#scrollRough${uid})`}/>
+      </g>
+     </svg>;
+    })()}
     {sparks.map(spark=><span key={spark.id} className="note-sparks" style={{top:spark.y}} aria-hidden="true">
      {[0,1,2,3,4,5].map(n=><i key={n} style={{'--a':`${n*60+15}deg`}}/>)}
     </span>)}
