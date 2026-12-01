@@ -45,7 +45,7 @@ app.setPath('sessionData',profile);
   async function confirmDialog(){await waitFor(win,"!!document.querySelector('.stitch-dialog[open]')");await js("document.querySelector('.dialog-confirm').click()");await waitFor(win,"!document.querySelector('.stitch-dialog')");}
 
   await waitFor(win,"!!document.querySelector('#width')");
-  assert.deepEqual(await js("[...document.querySelectorAll('.tool-nav button')].map(e=>e.getAttribute('aria-label'))"),['图像编辑','压缩调整','摸鱼玩具','外观：跟随系统']);
+  assert.deepEqual(await js("[...document.querySelectorAll('.tool-nav button')].map(e=>e.getAttribute('aria-label'))"),['图像编辑','压缩调整','桌面工具','摸鱼玩具','外观：跟随系统']);
   for(const [label,theme] of [['浅色','light'],['深色','dark'],['跟随系统',undefined]]){
    await js("document.querySelector('.tool-nav .theme-button').click()");
    await waitFor(win,`document.querySelector('.tool-nav .theme-button').getAttribute('aria-label')===${JSON.stringify(`外观：${label}`)}`);
