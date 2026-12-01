@@ -26,14 +26,16 @@ export function appendProjectImages(project,images){
  const order=knownImportOrder(project),next=project.canvasMode==='fixed'?appendFixedImages(project,images):project.layout==='free'?appendFreeImages(project,images):{...project,images:[...project.images,...images]};
  return order?{...next,initialOrder:[...order,...images.map(image=>image.id)]}:next;
 }
-// True when the images' boxes leave no empty space inside their bounding box.
-// Split pieces tile their parent exactly, so this detects the gaps a deletion
-// leaves in a split image without counting deliberate overlaps or resizes.
+// True when the images' boxes leave no empty space on the canvas (or in
+// their bounding box where they reach past it). Split pieces tile their parent
+// exactly, so this detects the gaps a deletion leaves in a split image, even
+// when only one piece remains, without counting deliberate overlaps or resizes.
 function coversWithoutGaps(project){
  const boxes=project.images.map(image=>project.positions?.[image.id]).filter(Boolean);
  if(!boxes.length)return true;
- const x0=Math.min(...boxes.map(b=>b.x)),y0=Math.min(...boxes.map(b=>b.y));
- const x1=Math.max(...boxes.map(b=>b.x+b.width)),y1=Math.max(...boxes.map(b=>b.y+b.height));
+ const canvas=project.canvas||{};
+ const x0=Math.min(0,...boxes.map(b=>b.x)),y0=Math.min(0,...boxes.map(b=>b.y));
+ const x1=Math.max(canvas.width||0,...boxes.map(b=>b.x+b.width)),y1=Math.max(canvas.height||0,...boxes.map(b=>b.y+b.height));
  const area=boxes.reduce((sum,b)=>sum+b.width*b.height,0);
  return area>=(x1-x0)*(y1-y0)*.995;
 }
@@ -49,17 +51,31 @@ export function removeProjectImage(project,id){
  // keeps every position, and gaps the user already made stay untouched.
  if(project.canvasMode==='fixed'&&['horizontal','grid','vertical'].includes(project.layout)&&result.images.length&&
     coversWithoutGaps(project)&&!coversWithoutGaps(result)){
+  // A content-sized canvas shrinks to what remains: a row is only as tall as
+  // its tallest remaining image (a column as wide as its widest), so the space
+  // a deleted piece occupied goes away instead of being kept or refilled.
+  let base=result;
+  if(project.canvasSizing==='content'&&result.images.length===1){
+   const only=result.images[0],box=result.positions[only.id];
+   if(box){const width=Math.round(box.width),height=Math.round(box.height);
+    if(width>=1&&height>=1)return {...result,canvas:{width,height},positions:{[only.id]:{x:0,y:0,width,height}}};}
+  }
+  if(project.canvasSizing==='content'&&project.layout!=='grid'){
+   const boxes=result.images.map(image=>result.positions[image.id]).filter(Boolean);
+   if(project.layout==='horizontal'){const height=Math.round(Math.max(...boxes.map(b=>b.height)));if(height>=1&&height<result.canvas.height)base={...result,canvas:{...result.canvas,height}};}
+   else{const width=Math.round(Math.max(...boxes.map(b=>b.width)));if(width>=1&&width<result.canvas.width)base={...result,canvas:{...result.canvas,width}};}
+  }
   const arrange=grid=>{
-   const next=grid===result.grid?result:{...result,grid};
+   const next=grid===base.grid?base:{...base,grid};
    return project.canvasSizing==='content'?arrangeContentImages(next,project.layout,grid):arrangeImages(next,project.layout,grid);
   };
-  try{return arrange(result.grid);}
+  try{return arrange(base.grid);}
   catch{
    // A grid whose rows and columns no longer suit the remaining images takes
    // the nearest arrangement that holds them all.
    if(project.layout!=='grid')return result;
-   const count=result.images.length,rows=Math.max(1,Math.min(result.grid?.rows||1,count));
-   try{return arrange({...result.grid,rows,columns:Math.ceil(count/rows)});}catch{return result;}
+   const count=base.images.length,rows=Math.max(1,Math.min(base.grid?.rows||1,count));
+   try{return arrange({...base.grid,rows,columns:Math.ceil(count/rows)});}catch{return result;}
   }
  }
  return result;

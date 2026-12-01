@@ -5,7 +5,7 @@ import {maxLiquifyStrokes,portraitPoint} from '../../engine/portrait-retouch.mjs
 import {AspectRatioButton} from '../AspectRatioButton.jsx';
 import {MAX_EDGE} from '../../engine/canvas-limits.mjs';
 import {forwardRef,useEffect,useLayoutEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
-import {Plus,FolderOpen,X,PencilSimple,Trash,Export,SpinnerGap,CheckCircle,WarningCircle} from '@phosphor-icons/react';
+import {Plus,FolderOpen,X,PencilSimple,Trash,Export,DownloadSimple,SpinnerGap,CheckCircle,WarningCircle} from '@phosphor-icons/react';
 import {api,desktop} from '../api.js';
 import {OutputFolder,useOutputFolder} from '../OutputFolder.jsx';
 import {originalCanvasImage,stitchRenderKey} from '../../engine/stitch-render-input.mjs';
@@ -21,6 +21,7 @@ import {calculateLayout} from '../../engine/stitch-layout.mjs';
 import {arrangeImages,arrangeContentImages} from '../../engine/canvas-fixed.mjs';
 import {setImageEdit} from '../../engine/stitch-edits.mjs';
 import {removeProjectImage,resetProject} from '../../engine/stitch-reset.mjs';
+import {singleImageProject} from '../../engine/single-image.mjs';
 import {importCanvasImages} from '../../engine/canvas-import.mjs';
 import {repository} from './repository.js';
 import {useProjects} from './useProjects.js';
@@ -423,21 +424,22 @@ export const StitchWorkspace=forwardRef(function StitchWorkspace({active,inspect
   if(!desktop){input.current.click();return;}
   const task=chooseDesktopImages();importTask.current=task;return task;
  }
- async function runExport(ids){
-  if(busy||splitDraft||!ids.length||ids.includes(project?.id)&&(pngRange.message||pngRange.checking))return;
+ // imageId: save just that picture of the (single) canvas in ids.
+ async function runExport(ids,imageId=null){
+  if(busy||splitDraft||!ids.length||!imageId&&ids.includes(project?.id)&&(pngRange.message||pngRange.checking))return;
   cancel.current=false;setBatch({current:0,total:ids.length});let success=0;const failures=[];
   try{
    const destination=await folder.prepare();if(!destination)return;
    await renameInput.current?.flush();await flushEditor();await flush();const current=getCurrent();setNotice('');
    for(let n=0;n<ids.length;n++){
     if(cancel.current)break;setBatch({current:n+1,total:ids.length});
-    try{let snapshot=ids[n]===current?.id?structuredClone(current):await repository.load(ids[n]);snapshot.export={...snapshot.export,format:explicitFormat(snapshot.export?.format),spec,fit};snapshot=await repository.prepare(snapshot,{previews:false});const result=await api.stitchRender(snapshot);await folder.save(result.token,destination);success++;}
+    try{let snapshot=ids[n]===current?.id?structuredClone(current):await repository.load(ids[n]);snapshot.export={...snapshot.export,format:explicitFormat(snapshot.export?.format),spec,fit};if(imageId)snapshot=singleImageProject(snapshot,imageId);snapshot=await repository.prepare(snapshot,{previews:false});const result=await api.stitchRender(snapshot);await folder.save(result.token,destination);success++;}
     catch(e){failures.push(`${canvasName(projects.find(p=>p.id===ids[n])?.name)}：${e.message}`);}
    }
-   setNotice({type:failures.length?'error':'success',reveal:success>0&&desktop,text:`已导出 ${success} 张图像${failures.length?'；'+failures.join('；'):cancel.current?'，已取消':''}`});
+   setNotice({type:failures.length?'error':'success',reveal:success>0&&desktop,text:`${imageId?'已保存':'已导出'} ${success} 张图${imageId?'片':'像'}${failures.length?'；'+failures.join('；'):cancel.current?'，已取消':''}`});
   }finally{setBatch(null);}
  }
- function exportProjects(ids){if(busy||exportLock.current||!ids.length)return exportTask.current;exportLock.current=true;const task=runExport(ids).catch(e=>setNotice(e.message)).finally(()=>{exportLock.current=false;});exportTask.current=task;return task;}
+ function exportProjects(ids,imageId=null){if(busy||exportLock.current||!ids.length)return exportTask.current;exportLock.current=true;const task=runExport(ids,imageId).catch(e=>setNotice(e.message)).finally(()=>{exportLock.current=false;});exportTask.current=task;return task;}
  useImperativeHandle(ref,()=>({add,importFiles,canvasCommand,export:()=>exportProjects(exportIds)}));
  async function setLayout(type){
   try{await settleEditor();if(getCurrent()?.layout!==type)await update(p=>switchCanvasLayout(p,type));}catch(e){setNotice(e.message);}
@@ -566,6 +568,7 @@ export const StitchWorkspace=forwardRef(function StitchWorkspace({active,inspect
   </aside></div>
   {context&&active&&<ContextMenu anchor={context.anchor} onClose={()=>setContext(null)} items={context.type==='image'?[
    {label:'编辑图片',icon:PencilSimple,action:()=>editImage(context.id,context.anchor)},
+   {label:'保存此图',icon:DownloadSimple,action:()=>project&&exportProjects([project.id],context.id)},
    {label:'删除图片',icon:Trash,danger:true,action:()=>removeImage(context.id)}
   ]:[
    {label:'导出此图像',icon:Export,action:()=>exportProjects([context.id])},

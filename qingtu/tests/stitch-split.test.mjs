@@ -72,6 +72,23 @@ test('deleting pieces of a split image never leaves holes in structured layouts'
  assert.deepEqual([free.positions.LT,free.positions.RB],[{x:0,y:0,width:500,height:500},{x:500,y:500,width:500,height:500}]);
 });
 
+test('deleting the bottom piece of a horizontally split image shrinks a content-sized canvas',async()=>{
+ const {removeProjectImage}=await import('../engine/stitch-reset.mjs');
+ const {calculateLayout}=await import('../engine/stitch-layout.mjs');
+ const square={id:'image',assetId:'a'.repeat(64),name:'p.png',width:1000,height:1000,bytes:3000000};
+ const make=(layout,sizing)=>splitProjectImage({id:'p',canvasMode:'fixed',heightLocked:true,canvasSizing:sizing,canvas:{width:1000,height:1000},sourceCanvas:{width:1000,height:1000},
+  images:[square],initialOrder:['image'],positions:{image:{x:0,y:0,width:1000,height:1000}},edits:{},layout,grid:{rows:2,columns:2},export:{format:'png',targetBytes:1e7}},'image','y',500,['T','B']);
+ const row=removeProjectImage(make('horizontal','content'),'B');
+ assert.deepEqual(row.canvas,{width:1000,height:500},'the canvas loses the deleted half');
+ assert.deepEqual(row.positions.T,{x:0,y:0,width:1000,height:500},'the remaining piece keeps its size');
+ const rendered=calculateLayout(row);
+ assert.deepEqual([rendered.width,rendered.height],[1000,500]);
+ const column=removeProjectImage(make('vertical','content'),'B');
+ assert.deepEqual([calculateLayout(column).width,calculateLayout(column).height],[1000,500],'a column closes the gap too');
+ // A canvas the user sized by hand keeps its size.
+ assert.deepEqual(removeProjectImage(make('horizontal','manual'),'B').canvas,{width:1000,height:1000});
+});
+
 test('deleting from an ordinary row keeps image sizes and only closes the gap',async()=>{
  const {removeProjectImage}=await import('../engine/stitch-reset.mjs');
  const images=['a','b','c'].map(id=>({id,assetId:id.repeat(64),name:id+'.png',width:400,height:600,bytes:1000}));
