@@ -14,7 +14,8 @@ export function singleImageProject(project,id){
  const scale=Math.max(source.width,source.height)/Math.max(box.width,box.height);
  const {width,height}=fitExportDimensions(Math.max(1,Math.round(box.width*scale)),Math.max(1,Math.round(box.height*scale)));
  const name=sourceStem(image.name,`${nameOrDefault(project.name)}-${index+1}`);
- const {grid,layoutStates,...rest}=project;
- return {...rest,name,canvasMode:'fixed',heightLocked:true,layout:'free',canvasSizing:'content',images:[image],edits:edit?{[id]:edit}:{},
+ // Per-picture records must name only pictures on the canvas (see ProjectStore.validate).
+ const {grid,layoutStates,importSizes,thumbnail,...rest}=project;
+ return {...rest,name,initialOrder:[id],...(importSizes?.[id]?{importSizes:{[id]:importSizes[id]}}:{}),canvasMode:'fixed',heightLocked:true,layout:'free',canvasSizing:'content',images:[image],edits:edit?{[id]:edit}:{},
   canvas:{width,height},sourceCanvas:{width,height},positions:{[id]:{x:0,y:0,width,height}}};
 }

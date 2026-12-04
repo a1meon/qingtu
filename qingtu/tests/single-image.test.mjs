@@ -5,6 +5,7 @@ import {singleImageProject} from '../engine/single-image.mjs';
 import {splitProjectImage} from '../engine/stitch-split.mjs';
 import {ImageService} from '../engine/service.mjs';
 import {StitchService} from '../engine/stitch-service.mjs';
+import {ProjectStore} from '../engine/project-store.mjs';
 
 const pixels=(width,height)=>{const data=Buffer.alloc(width*height*4);for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;data[i]=x*2;data[i+1]=y*2;data[i+2]=(x+y)%256;data[i+3]=255;}return data;};
 
@@ -12,8 +13,10 @@ test('saving one picture renders only that piece at its own resolution with its 
  const data=pixels(120,100),source=await sharp(data,{raw:{width:120,height:100,channels:4}}).png().toBuffer();
  const item={id:'image',assetId:'c'.repeat(64),width:120,height:100,bytes:source.length,name:'pattern.png'};
  const base={id:'p',name:'拼图',canvasMode:'fixed',canvas:{width:60,height:50},images:[item],initialOrder:['image'],positions:{image:{x:0,y:0,width:60,height:50}},edits:{},layout:'free',export:{format:'png',targetBytes:1000000}};
- const split=splitProjectImage(base,'image','x',40,['left','right']);
+ const split={...splitProjectImage(base,'image','x',40,['left','right']),importSizes:{left:{width:20,height:50},right:{width:40,height:50}},thumbnail:'data:image/png;base64,AA=='};
  const single=singleImageProject(split,'right');
+ new ProjectStore('/nonexistent-qingtu-store').validate(single);
+ assert.deepEqual(single.initialOrder,['right']);assert.deepEqual(single.importSizes,{right:{width:40,height:50}});assert.equal(single.thumbnail,undefined);
  assert.deepEqual(single.images.map(i=>i.id),['right']);
  assert.deepEqual(single.canvas,{width:80,height:100});
  assert.deepEqual(single.positions,{right:{x:0,y:0,width:80,height:100}});

@@ -40,9 +40,27 @@ function coversWithoutGaps(project){
  return area>=(x1-x0)*(y1-y0)*.995;
 }
 
+// Other remembered layouts would reopen with a hole where the deleted picture
+// was. Forget a structured layout that was gapless and would not be, so
+// switching back arranges the remaining pictures afresh.
+function forgetHoledLayouts(project,id,next){
+ const states={...next.layoutStates},canvases=next.layoutCanvases&&{...next.layoutCanvases};
+ let changed=false;
+ for(const mode of ['horizontal','grid','vertical']){
+  const state=project.layoutStates?.[mode];
+  if(mode===project.layout||!state?.[id]||canvases?.[mode]?.sizing==='manual')continue;
+  const canvas=canvases?.[mode]||{};
+  if(coversWithoutGaps({images:project.images,positions:state,canvas})&&!coversWithoutGaps({images:next.images,positions:state,canvas})){
+   delete states[mode];if(canvases)delete canvases[mode];changed=true;
+  }
+ }
+ return changed?{...next,layoutStates:states,...(canvases?{layoutCanvases:canvases}:{})}:next;
+}
+
 export function removeProjectImage(project,id){
  const order=knownImportOrder(project),edits={...project.edits},positions={...project.positions};delete edits[id];delete positions[id];
- const next={...project,images:project.images.filter(image=>image.id!==id),edits,positions,...(project.importSizes?{importSizes:removeImportSize(project.importSizes,id)}:{}),...(project.layoutStates?{layoutStates:removeLayoutImageStates(project.layoutStates,id)}:{})};
+ let next={...project,images:project.images.filter(image=>image.id!==id),edits,positions,...(project.importSizes?{importSizes:removeImportSize(project.importSizes,id)}:{}),...(project.layoutStates?{layoutStates:removeLayoutImageStates(project.layoutStates,id)}:{})};
+ if(project.canvasMode==='fixed'&&project.layoutStates)next=forgetHoledLayouts(project,id,next);
  const removed=order?{...next,initialOrder:order.filter(item=>item!==id)}:next;
  const result=project.heightLocked&&project.layout==='horizontal'?fitHeightCanvas(removed):removed;
  // Deleting a piece of a split image would leave a hole in a structured

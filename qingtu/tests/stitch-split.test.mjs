@@ -97,3 +97,17 @@ test('deleting from an ordinary row keeps image sizes and only closes the gap',a
  const next=removeProjectImage(p,'b');
  assert.deepEqual(next.positions.c,{x:400,y:0,width:500,height:750},'a deliberately enlarged image keeps its size');
 });
+
+test('deleting a piece in one layout leaves no hole when switching back to a remembered layout',async()=>{
+ const {removeProjectImage}=await import('../engine/stitch-reset.mjs');
+ const {switchCanvasLayout,rememberCanvasLayout}=await import('../engine/canvas-layout-state.mjs');
+ const square=id=>({id,assetId:id.repeat(64),name:id+'.png',width:1000,height:1000,bytes:1000});
+ const row=rememberCanvasLayout({id:'p',canvasMode:'fixed',heightLocked:true,canvasSizing:'content',canvas:{width:2000,height:1000},sourceCanvas:{width:2000,height:1000},
+  images:[square('a'),square('s')],initialOrder:['a','s'],positions:{a:{x:0,y:0,width:1000,height:1000},s:{x:1000,y:0,width:1000,height:1000}},edits:{},layout:'horizontal',grid:{rows:1,columns:2},export:{format:'png',targetBytes:1e7}});
+ const split=splitProjectImage(row,'s','y',500,['T','B']);
+ const grid=switchCanvasLayout(split,'grid');
+ const back=switchCanvasLayout(removeProjectImage(grid,'B'),'horizontal');
+ const boxes=back.images.map(image=>back.positions[image.id]);
+ const area=boxes.reduce((sum,b)=>sum+b.width*b.height,0);
+ assert.ok(area>=back.canvas.width*back.canvas.height*.995,`no blank area: canvas ${back.canvas.width}x${back.canvas.height}, boxes ${JSON.stringify(boxes)}`);
+});
