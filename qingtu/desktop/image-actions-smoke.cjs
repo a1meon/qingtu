@@ -28,9 +28,14 @@ const {createSmoke}=require('./portrait-smoke-helpers.cjs');
   await s.js("document.querySelector('.stitch-canvas-area').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}))");await s.js('document.activeElement.blur()');await key('Backspace',8);assert.equal(await count(),2,'blank deselection leaves nothing to delete');
   const square=path.join(s.root,'square.png');await fs.writeFile(square,await require('sharp')({create:{width:200,height:200,channels:4,background:'#e6a13b'}}).png().toBuffer());
   await s.createBlankCanvas();await s.wait("!!document.querySelector('[aria-label=\"添加画布图片\"]')");await s.edit('#stitch-height',100);await s.importFiles([square]);await s.edit('#stitch-width',250);await s.ready();
+  const frame={width:250,height:Math.ceil(250/2.4)};
+  assert.deepEqual((await s.load()).canvas,frame,'locked dimensions round up to stay within 2.4:1');
   assert.equal(await s.js("document.querySelector('.canvas-optimize').disabled"),false);await s.click('.canvas-optimize');await s.wait("!document.querySelector('.stitch-dialog')&&!document.querySelector('.project-name').disabled");await s.ready();
-  const optimized=await s.load(),id=optimized.images[0].id;assert.deepEqual(optimized.canvas,{width:250,height:100});assert.equal(optimized.edits[id].axis,'vertical');assert.ok(Math.abs(optimized.edits[id].fraction-.3)<1e-12);assert.equal(await s.js("document.querySelector('.canvas-optimize').disabled"),true);
-  const exported=await s.save('自适应优化');assert.deepEqual([exported.width,exported.height],[250,100]);await s.capture('adaptive-optimization.png');
+  const optimized=await s.load(),id=optimized.images[0].id;
+  assert.deepEqual(optimized.canvas,frame);
+  assert.deepEqual(optimized.edits[id],{axis:'horizontal',fraction:0},'a square image stays uncropped below the four-view limit');
+  assert.equal(await s.js("document.querySelector('.canvas-optimize').disabled"),true);
+  const exported=await s.save('自适应优化');assert.deepEqual([exported.width,exported.height],[frame.width,frame.height]);await s.capture('adaptive-optimization.png');
   await s.finish({passed:true,deleteWithoutImageFocus:true,backspaceFromToolbar:true,inputFieldsProtected:true,iconOnlyToolbar:true,deleteButton:true,noDoubleDeletion:true,photoClickClearsOldInputFocus:true,dialogProtected:true,inactiveModuleProtected:true,deselectedProtected:true,narrowOriginalOptimizes:true,optimizedExport:exported});
  }finally{if(!s.win.isDestroyed()&&s.win.webContents.debugger.isAttached())s.win.webContents.debugger.detach();}
 })().catch(e=>{console.error(e);app.exit(1)});
