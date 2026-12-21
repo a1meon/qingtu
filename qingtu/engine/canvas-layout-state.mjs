@@ -1,5 +1,6 @@
 import {rotatePoseAround} from './image-rotation.mjs';
-import {arrangeImages,arrangeContentImages,appendFixedImages} from './canvas-fixed.mjs';
+import {arrangeImages,arrangeContentImages,appendFixedImages,gridForImages,validGridSize} from './canvas-fixed.mjs';
+import {imagesInSlots} from './canvas-order.mjs';
 import {imageGeometry} from './stitch-edits.mjs';
 import {fitCanvasToContent} from './canvas-fit.mjs';
 import {fitHeightCanvas} from './canvas-height.mjs';
@@ -38,32 +39,110 @@ export function rememberCanvasLayout(project){
  layoutStates[project.layout]=Object.fromEntries(project.images.map(image=>[image.id,fullPose(project,image)]));
  return {...project,layoutStates,layoutCanvases:{...project.layoutCanvases,[project.layout]:{...project.canvas,sizing:project.canvasSizing||'manual',longEdge:project.export?.longEdge??Math.max(project.canvas.width,project.canvas.height)}}};
 }
+function arrangeLayout(project,type){
+ const grid=type==='grid'&&project.heightLocked?gridForImages(project.grid,project.images.length):project.grid;
+ try{
+  return project.canvasSizing==='content'?arrangeContentImages(project,type,grid):arrangeImages(project,type,grid);
+ }catch(error){
+  if(type!=='grid'||!error.message.includes('行列'))throw error;
+  return {...project,layout:type};
+ }
+}
+function layoutFrame(project,mode,{previous=false}={}){
+ const saved=mode!==project.layout&&(previous||project.canvasSizing!=='manual')&&project.layoutCanvases?.[mode];
+ if(!saved)return {...project,layout:mode};
+ return {...project,layout:mode,canvas:{width:saved.width,height:saved.height},canvasSizing:saved.sizing,
+  export:{...project.export,longEdge:saved.longEdge??Math.max(saved.width,saved.height)}};
+}
+
+const samePose=(a,b)=>['x','y','width','height'].every(key=>Math.abs(a[key]-b[key])<1e-7);
+// v0.5.7 could save a column/grid as a row, or append a full-height row
+// to its right. Only repair untouched imports, never an intentional transform.
+function hasMisplacedImports(project){
+ const {images,layout,canvas,positions}=project;
+ if(!project.heightLocked||project.canvasSizing!=='content'||images.length<2||
+    !(layout==='vertical'||layout==='grid'&&project.grid?.rows>1)||
+    images.some(i=>i.source||i.rotation||i.angle||project.edits?.[i.id]))return false;
+ let start=images.length;
+ while(start>0){
+  const id=images[start-1].id,p=positions[id],size=project.importSizes?.[id];
+  if(!size||!p||p.y!==0||p.height!==canvas.height||p.width!==size.width||p.height!==size.height)break;
+  start--;
+ }
+ if(start===images.length)return false;
+ const prefix=images.slice(0,start);
+ if(start){
+  const expected=arrangeLayout({...project,images:prefix},layout);
+  if(!prefix.every(i=>samePose(positions[i.id],expected.positions[i.id])))return false;
+ }
+ let right=Math.max(0,...prefix.map(i=>positions[i.id].x+positions[i.id].width));
+ for(const image of images.slice(start)){
+  const p=positions[image.id];
+  if(Math.abs(p.x-right)>1e-7)return false;
+  right+=p.width;
+ }
+ return true;
+}
+export function restoreImportedLayout(project){
+ return hasMisplacedImports(project)?rememberCanvasLayout(arrangeLayout(project,project.layout)):project;
+}
 export function switchCanvasLayout(project,type){
  if(!modes.includes(type))throw new Error('布局类型无效');
  if(type===project.layout)return project;
  const remembered=rememberCanvasLayout(project),state=remembered.layoutStates?.[type];
- let next;
- const savedCanvas=remembered.canvasSizing!=='manual'&&remembered.layoutCanvases?.[type];
- if(state)next={...remembered,layout:type,...(savedCanvas?{canvas:{width:savedCanvas.width,height:savedCanvas.height},canvasSizing:savedCanvas.sizing,export:{...remembered.export,longEdge:savedCanvas.longEdge??Math.max(savedCanvas.width,savedCanvas.height)}}:{}),positions:restore(remembered,state)};
- else try{next=remembered.canvasSizing==='content'?arrangeContentImages(remembered,type):arrangeImages(remembered,type);}catch(error){if(type!=='grid'||!error.message.includes('行列'))throw error;next={...remembered,layout:type};}
- return rememberCanvasLayout(next);
+ if(!state)return rememberCanvasLayout(arrangeLayout(remembered,type));
+ const frame=layoutFrame(remembered,type);
+ return restoreImportedLayout(rememberCanvasLayout({...frame,positions:restore(frame,state)}));
 }
-// Imported pictures are shared across layouts. Refit each visited layout with
-// its own preserved relative poses, without loading or decoding other images.
-export function fitImportedCanvas(project){
- const remembered=rememberCanvasLayout(project);
- if(project.canvasSizing==='manual')return remembered;
- const layoutStates={},layoutCanvases={};
- for(const mode of Object.keys(remembered.layoutStates||{})){
-  const edge=remembered.layoutCanvases?.[mode]?.longEdge??remembered.export?.longEdge;
-  const saved=remembered.layoutCanvases?.[mode];
-  if(saved?.sizing==='manual'){layoutStates[mode]=remembered.layoutStates[mode];layoutCanvases[mode]=saved;continue;}
-  const base={...remembered,layout:mode,...(saved?{canvas:{width:saved.width,height:saved.height}}:{}),canvasSizing:'content',export:{...remembered.export,longEdge:edge}};
-  const source={...base,positions:restore(base,remembered.layoutStates[mode])},next=project.heightLocked?fitHeightCanvas(source):fitCanvasToContent(source);
-  layoutStates[mode]=Object.fromEntries(next.images.map(image=>[image.id,fullPose(next,image)]));
-  layoutCanvases[mode]={...next.canvas,sizing:'content',longEdge:edge};
+
+// When a grid/column changes shape, carry any manual offset and stretch
+// relative to the old slot into its new slot. Untouched slots stay gapless.
+function arrangeWithImports(base,previous){
+ const {layout,images}=base,count=previous.images.length;
+ if(!count)return arrangeLayout(base,layout);
+ const old=layoutFrame(previous,layout,{previous:true});
+ old.positions=layout===previous.layout?previous.positions:restore(old,previous.layoutStates[layout]);
+ if(hasMisplacedImports(old))return arrangeLayout(base,layout);
+ if(layout==='grid'){
+  old.grid=gridForImages(old.grid,count);
+  if(!validGridSize(old.grid?.rows,old.grid?.columns))return arrangeLayout(base,layout);
  }
- return {...(project.heightLocked?fitHeightCanvas(remembered):fitCanvasToContent(remembered)),layoutStates,layoutCanvases};
+ const ordered=imagesInSlots(old);
+ const next=arrangeLayout({...base,images:[...ordered,...images.slice(count)]},layout);
+ const before=arrangeLayout({...old,images:ordered},layout);
+ for(const {id} of ordered){
+  const pose=old.positions[id],slot=before.positions[id],target=next.positions[id];
+  if(samePose(pose,slot))continue;
+  const sx=target.width/slot.width,sy=target.height/slot.height;
+  next.positions[id]={x:target.x+(pose.x-slot.x)*sx,y:target.y+(pose.y-slot.y)*sy,width:pose.width*sx,height:pose.height*sy};
+ }
+ return fitHeightCanvas({...next,images});
+}
+
+// Refit each visited layout in its own frame on import. Ordinary switches
+// above restore the saved transforms without arranging them again.
+export function fitImportedCanvas(project,previous={images:[]}){
+ if(!project.heightLocked&&project.canvasSizing==='manual')return rememberCanvasLayout(project);
+ const layoutStates={},layoutCanvases={};
+ let active,grid=project.grid;
+ for(const mode of modes){
+  const current=mode===project.layout,state=project.layoutStates?.[mode];
+  if(!current&&!state)continue;
+  const base=layoutFrame(project,mode);
+  let next;
+  if(project.heightLocked&&(mode==='grid'||mode==='vertical')){
+   next=arrangeWithImports(base,previous);
+   if(mode==='grid')grid=next.grid;
+  }else{
+   const source=current?base:{...base,positions:restore(base,state)};
+   if(project.heightLocked)next=fitHeightCanvas(source,{reflow:current&&mode==='horizontal'});
+   else next=source.canvasSizing==='manual'?source:fitCanvasToContent(source);
+  }
+  if(current)active=next;
+  layoutStates[mode]=Object.fromEntries(next.images.map(image=>[image.id,fullPose(next,image)]));
+  layoutCanvases[mode]={...next.canvas,sizing:next.canvasSizing||'manual',longEdge:next.export?.longEdge??Math.max(next.canvas.width,next.canvas.height)};
+ }
+ return {...active,grid,layoutStates,layoutCanvases};
 }
 export function splitLayoutStates(states,id,ids,axis,fraction,angle=0){
  if(!states)return states;

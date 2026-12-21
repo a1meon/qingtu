@@ -1,4 +1,5 @@
 import {MAX_EDGE,FOUR_VIEW_RATIO,canvasRatioLimit} from './canvas-limits.mjs';
+import {roundPixelEdge} from './canvas-clip.mjs';
 
 // Height is authoritative. Wider content stays editable outside the capped
 // canvas; neither image pixels nor their scale are changed to satisfy the cap.
@@ -16,7 +17,7 @@ export function fitHeightCanvas(project,{reflow=project.layout==='horizontal'}={
  const right=Math.max(...project.images.map(image=>positions[image.id].x+positions[image.id].width));
  const ratioWidth=Math.floor(height*maxRatio);
  const nativeWidth=height===project.sourceCanvas?.height?project.sourceCanvas.width:0;
- const width=Math.max(1,Math.min(MAX_EDGE,Math.max(ratioWidth,nativeWidth),Math.round(right)));
+ const width=Math.max(1,Math.min(MAX_EDGE,Math.max(ratioWidth,nativeWidth),roundPixelEdge(right)));
  return {...project,positions,canvas:{width,height}};
 }
 

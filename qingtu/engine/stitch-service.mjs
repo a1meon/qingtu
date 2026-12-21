@@ -9,7 +9,7 @@ import {INPUT_OPTIONS,reframeRaster} from './image.mjs';
 import {fitToSpec,normalizeSpec,fixesSpec} from './spec.mjs';
 import {imageGeometry} from './stitch-edits.mjs';
 import {encodeJpeg} from './jpeg-quality.mjs';
-import {clipRectangle} from './canvas-clip.mjs';
+import {clipRectangle,rasterRectangle} from './canvas-clip.mjs';
 import {rotatedImageBounds} from './image-rotation.mjs';
 import {sourceWindow,imageRotation,imageAngle,imageMirrored} from './image-source.mjs';
 import {applyImageColor} from './image-color.mjs';
@@ -20,7 +20,7 @@ export async function composeProject(project,store,{isObsolete}={}){
  const layout=calculateLayout(project),sourceFormats=new Set();let canvas=Buffer.alloc(layout.width*layout.height*4);
  for(const pose of layout.rects){
   check();
-  const rect=layout.fixed?{...pose,x:Math.round(pose.x),y:Math.round(pose.y),width:Math.max(1,Math.round(pose.x+pose.width)-Math.round(pose.x)),height:Math.max(1,Math.round(pose.y+pose.height)-Math.round(pose.y))}:pose;
+  const rect=layout.fixed?rasterRectangle(pose):pose;
   const image=project.images.find(i=>i.id===rect.id),fine=imageAngle(image),rotationRect=fine?{...rect,x:pose.x+(pose.width-rect.width)/2,y:pose.y+(pose.height-rect.height)/2}:rect,bounds=rotatedImageBounds(rotationRect,fine);
   if(bounds.x+bounds.width<=0||bounds.y+bounds.height<=0||bounds.x>=layout.width||bounds.y>=layout.height)continue;
   if(fine&&Math.ceil(bounds.width)*Math.ceil(bounds.height)>100000000)throw new Error('旋转图像过大，请缩小图片');

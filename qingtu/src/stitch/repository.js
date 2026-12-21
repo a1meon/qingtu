@@ -3,6 +3,7 @@ import {defaultCanvasName,nameOrDefault} from '../../engine/output-name.mjs';
 import {canvasThumbnail} from './thumbnail.js';
 import {rotatePreview} from './rotate-preview.js';
 import {PreviewCache} from '../../engine/preview-cache.mjs';
+import {restoreImportedLayout} from '../../engine/canvas-layout-state.mjs';
 import {restoreSingleImportFrame} from '../../engine/canvas-import.mjs';
 import {DEFAULT_CANVAS,canvasRatioLimit} from '../../engine/canvas-limits.mjs';
 import {migrateFixedCanvas} from '../../engine/canvas-migrate.mjs';
@@ -61,7 +62,7 @@ export const repository={
   for(const image of project.images)normalizeImageColor(image.color);
   const defaultName=defaultCanvasName(project);
   project=enableHeightCanvas(migrateFixedCanvas({...project,defaultName,name:nameOrDefault(project.name,defaultName)}));
-  project=restoreSingleImportFrame(project);
+  project=restoreImportedLayout(restoreSingleImportFrame(project));
   const ids=[...new Set(project.images.map(i=>i.assetId))];
   if(!ids.length)return project;
   const records=!desktop&&(retain||staticBrowser&&previews)?await readAssetRecords(ids):null;

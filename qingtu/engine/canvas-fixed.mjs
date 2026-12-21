@@ -3,7 +3,19 @@ import {rotatedImageBounds} from './image-rotation.mjs';
 import {imageGeometry,cropFractions} from './stitch-edits.mjs';
 import {DEFAULT_CANVAS,fitExportDimensions,validateCanvas} from './canvas-limits.mjs';
 import {fitCanvasToContent} from './canvas-fit.mjs';
-function validateGrid(grid,count){const rows=Number(grid?.rows),columns=Number(grid?.columns);if(![rows,columns].every(v=>Number.isInteger(v)&&v>=1&&v<=100)||count<rows||count>rows*columns)throw new Error('行列无法容纳全部图片，请调整宫格');return {rows,columns};}
+export const validGridSize=(rows,columns)=>[rows,columns].every(n=>Number.isInteger(n)&&n>=1&&n<=100);
+function validateGrid(grid,count){const rows=Number(grid?.rows),columns=Number(grid?.columns);if(!validGridSize(rows,columns)||count<rows||count>rows*columns)throw new Error('行列无法容纳全部图片，请调整宫格');return {rows,columns};}
+
+// Dragged files arrive individually. A partial grid needs one non-empty
+// row per available image until the requested number of rows is reached.
+export function gridForImages(grid,count){
+ if(!grid)return grid;
+ const {preferredRows=grid.rows,columns}=grid;
+ if(!validGridSize(preferredRows,columns))return grid;
+ if(!count)return {rows:preferredRows,columns};
+ const rows=Math.min(count,Math.max(preferredRows,Math.ceil(count/columns)));
+ return rows!==preferredRows?{rows,columns,preferredRows}:{rows,columns};
+}
 
 // Fill each row up to the column limit, leaving at least one image per remaining row.
 export function gridRows(images,grid){

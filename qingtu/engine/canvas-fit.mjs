@@ -1,5 +1,6 @@
 import {MAX_EDGE,MAX_RATIO} from './canvas-limits.mjs';
 import {fitHeightCanvas} from './canvas-height.mjs';
+import {roundPixelEdge} from './canvas-clip.mjs';
 
 function contentBounds(project){
  const poses=project.images.map(image=>project.positions[image.id]);
@@ -10,7 +11,7 @@ function contentBounds(project){
 }
 function fitted(project,{left,top,width,height},scale){
  const ratio=Math.max(width,height)/Math.min(width,height);
- const canvas={width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
+ const canvas={width:Math.max(1,roundPixelEdge(width*scale)),height:Math.max(1,roundPixelEdge(height*scale))};
  // Correct legal boundary rounding only. Illegal content stays intact for
  // normal validation; never hide it by padding, stretching or cropping.
  if(ratio<=MAX_RATIO+1e-12&&Math.max(canvas.width,canvas.height)/Math.min(canvas.width,canvas.height)>MAX_RATIO){if(width>=height)canvas.height=Math.ceil(canvas.width/MAX_RATIO);else canvas.width=Math.ceil(canvas.height/MAX_RATIO);}

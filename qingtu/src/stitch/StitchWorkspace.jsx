@@ -444,7 +444,7 @@ export const StitchWorkspace=forwardRef(function StitchWorkspace({active,inspect
  async function setLayout(type){
   try{await settleEditor();if(getCurrent()?.layout!==type)await update(p=>switchCanvasLayout(p,type));}catch(e){setNotice(e.message);}
  }
- async function setGrid(changes,group){try{await settleEditor();await update(p=>{const grid={...p.grid,...changes};try{return p.canvasSizing==='content'?arrangeContentImages(p,'grid',grid):arrangeImages(p,'grid',grid);}catch(e){if(e.message.includes('行列'))return {...p,grid};throw e;}},group);}catch(e){setNotice(e.message);}}
+ async function setGrid(changes,group){try{await settleEditor();await update(p=>{const grid={...p.grid,...changes};if('rows' in changes)delete grid.preferredRows;try{return p.canvasSizing==='content'?arrangeContentImages(p,'grid',grid):arrangeImages(p,'grid',grid);}catch(e){if(e.message.includes('行列'))return {...p,grid};throw e;}},group);}catch(e){setNotice(e.message);}}
  function editDimension(field,event){
   const value=event.target.value;
   const before=getCurrent()?.canvas;

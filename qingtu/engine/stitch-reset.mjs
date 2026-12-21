@@ -1,6 +1,6 @@
 import {setImageEdit} from './stitch-edits.mjs';
 import {appendFreeImages} from './stitch-layout.mjs';
-import {appendFixedImages,arrangeImages,arrangeContentImages} from './canvas-fixed.mjs';
+import {appendFixedImages,arrangeImages,arrangeContentImages,gridForImages} from './canvas-fixed.mjs';
 import {removeLayoutImageStates} from './canvas-layout-state.mjs';
 import {fitHeightCanvas} from './canvas-height.mjs';
 import {removeImportSize} from './import-sizes.mjs';
@@ -61,6 +61,9 @@ export function removeProjectImage(project,id){
  const order=knownImportOrder(project),edits={...project.edits},positions={...project.positions};delete edits[id];delete positions[id];
  let next={...project,images:project.images.filter(image=>image.id!==id),edits,positions,...(project.importSizes?{importSizes:removeImportSize(project.importSizes,id)}:{}),...(project.layoutStates?{layoutStates:removeLayoutImageStates(project.layoutStates,id)}:{})};
  if(project.canvasMode==='fixed'&&project.layoutStates)next=forgetHoledLayouts(project,id,next);
+ if(project.heightLocked&&(project.layout==='grid'||project.layoutStates?.grid)&&(project.grid?.preferredRows||project.grid?.rows>next.images.length)){
+  next.grid=gridForImages(project.grid,next.images.length);
+ }
  const removed=order?{...next,initialOrder:order.filter(item=>item!==id)}:next;
  const result=project.heightLocked&&project.layout==='horizontal'?fitHeightCanvas(removed):removed;
  // Deleting a piece of a split image would leave a hole in a structured

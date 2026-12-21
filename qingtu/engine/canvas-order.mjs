@@ -3,7 +3,7 @@ import {arrangeImages,arrangeContentImages,gridRows} from './canvas-fixed.mjs';
 import {fitHeightCanvas} from './canvas-height.mjs';
 
 // A remembered layout can have a different visual order from the last layout edited.
-function imagesInSlots(project){
+export function imagesInSlots(project){
  const images=[...project.images],positions=project.positions;
  const byColumn=(a,b)=>positions[a.id].x-positions[b.id].x;
  const centerY=image=>positions[image.id].y+positions[image.id].height/2;

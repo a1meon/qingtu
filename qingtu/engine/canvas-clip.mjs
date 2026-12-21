@@ -1,3 +1,11 @@
+// Adjacent edges can reach the same half pixel through different sums.
+// Use the same tie break for the canvas, both sides of a seam and both renderers.
+export const roundPixelEdge=value=>Math.round(value+1e-9);
+export function rasterRectangle(rect){
+ const x=roundPixelEdge(rect.x),y=roundPixelEdge(rect.y);
+ return {...rect,x,y,width:Math.max(1,roundPixelEdge(rect.x+rect.width)-x),height:Math.max(1,roundPixelEdge(rect.y+rect.height)-y)};
+}
+
 // Intersect a raster image with a fixed canvas without changing its transform.
 // Source offsets are in the resized image, not in the original file.
 export function clipRectangle(rect,canvas){

@@ -5,7 +5,7 @@ import {rotatedImageBounds} from '../../engine/image-rotation.mjs';
 import {readAsset} from '../stitch/database.js';
 import {inputFormat,oriented} from './codec.js';
 import {applyImageColor,hasImageColor} from '../../engine/image-color.mjs';
-import {clipRectangle} from '../../engine/canvas-clip.mjs';
+import {clipRectangle,rasterRectangle} from '../../engine/canvas-clip.mjs';
 import {colorEffectFrame} from '../../engine/color-effects.mjs';
 
 export async function compose(project,layout=calculateLayout(project)){
@@ -27,7 +27,7 @@ export async function compose(project,layout=calculateLayout(project)){
     });
     applyPortraitRetouch(pixels.data,portraitForCrop(layer.color?.retouch,rect.crop),pixels);
     const bitmap=await createImageBitmap(pixels),{left=0,right=0,top=0,bottom=0}=rect.crop||{};
-    const x=Math.round(rect.x),y=Math.round(rect.y),w=Math.max(1,Math.round(rect.x+rect.width)-x),h=Math.max(1,Math.round(rect.y+rect.height)-y);
+    const {x,y,width:w,height:h}=rasterRectangle(rect);
     const sourceX=left*bitmap.width,sourceY=top*bitmap.height;
     const sourceWidth=(1-left-right)*bitmap.width,sourceHeight=(1-top-bottom)*bitmap.height;
     try{

@@ -56,5 +56,54 @@ const {createSmoke}=require('./portrait-smoke-helpers.cjs');
  const exported=await s.save('original-panorama');assert.deepEqual(await fs.readFile(exported.file),panorama);
  assert.equal((await s.load()).name,'second.v2');assert.equal((await s.store.load(owner)).images.length,3);
  assert.equal((await s.store.list()).length,2,'import from the chooser creates a separate project');
- await s.finish({passed:true,noCanvasDropCreatesOne:true,multipleDroppedOriginals:true,overlappingDropDoesNotDuplicate:true,laterDropAppends:true,internalAndEmptyIgnored:true,numberOnlyButtons:true,defaultSecondForThree:true,autosaveReopen:true,originalsUnchanged:true,output});
+ // External drops arrive one file at a time. The first file alone cannot fill
+ // a 2-row grid, and the fourth changes a 2+1 grid into two equally tall rows.
+ const colours=['#ff0000','#0000ff','#008000','#ffff00'];
+ const tiles=await Promise.all(colours.map(async(background,i)=>({
+  name:`tile-${i}.png`,bytes:await sharp({create:{width:90,height:50,channels:3,background}}).png().toBuffer()
+ })));
+ const selectLayout=async mode=>{
+  await s.click(`[data-layout=${mode}]`);
+  await s.wait(`document.querySelector('[data-layout=${mode}]').getAttribute('aria-pressed')==='true'&&document.querySelector('.save-status').textContent==='已自动保存'`);
+ };
+ async function checkLayout(mode,count,blank){
+  await s.wait(`document.querySelectorAll('.stitch-layer').length===${count}`);await s.ready();
+  const project=await s.load(),height=blank.canvas.height;
+  assert.equal(project.id,blank.id);assert.equal(project.layout,mode);
+  assert.deepEqual(project.images.map(i=>i.name),tiles.slice(0,count).map(t=>t.name));
+  // At a fixed height, 90:50 tiles form a 6:5 or 9:5 grid. Horizontal
+  // overflow keeps the existing 12:5 width cap.
+  const ratio=mode==='horizontal'?2.4:mode==='vertical'?1.8/count:count===3?1.2:1.8;
+  const width=Math.round(height*ratio);
+  assert.deepEqual(project.canvas,{width,height},mode+' canvas matches the dropped tiles');
+  const ui=await s.js(`({
+   selected:document.querySelector('[data-layout][aria-pressed=true]').dataset.layout,
+   width:Number(document.querySelector('#stitch-width').value),height:Number(document.querySelector('#stitch-height').value),
+   rows:[...document.querySelectorAll('.stitch-layer')].map(el=>el.style.top)
+  })`);
+  const rows=mode==='horizontal'?[count]:mode==='vertical'?Array(count).fill(1):[2,count-2];
+  assert.deepEqual([ui.selected,ui.width,ui.height],[mode,width,height]);
+  assert.deepEqual([...new Set(ui.rows)].map(y=>ui.rows.filter(top=>top===y).length),rows,mode+' visible rows');
+  const result=await s.stitching.render(project),saved=await s.service.save(result.token,s.root);
+  const {data,info}=await sharp(saved.path).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  assert.deepEqual([info.width,info.height],[width,height]);
+  for(let i=3;i<data.length;i+=4)if(data[i]!==255)assert.fail(`${mode} has transparent pixels at ${(i>>2)%width},${Math.floor((i>>2)/width)}`);
+  for(const [index,image] of project.images.entries()){
+   const box=project.positions[image.id];
+   if(mode==='horizontal'&&box.x>=width)continue;
+   const x=Math.floor((box.x+Math.min(width,box.x+box.width))/2),y=Math.floor(box.y+box.height/2);
+   assert.equal(data.toString('hex',(y*width+x)*4,(y*width+x)*4+3),colours[index].slice(1),mode+' exported tile '+index);
+  }
+ }
+ for(const first of ['grid','vertical']){
+  const other=first==='grid'?'vertical':'grid';
+  await s.createBlankCanvas();await selectLayout(first);
+  const blank=await s.load();assert.equal(blank.layout,first);assert.equal(blank.images.length,0);
+  await drop(tiles.slice(0,3));await checkLayout(first,3,blank);
+  // Visit both modes before appending, then check the inactive layout too.
+  await selectLayout(other);await s.ready();await selectLayout(first);await s.ready();
+  await drop(tiles.slice(3));await checkLayout(first,4,blank);
+  for(const mode of ['horizontal',other,first]){await selectLayout(mode);await checkLayout(mode,4,blank);}
+ }
+ await s.finish({passed:true,noCanvasDropCreatesOne:true,multipleDroppedOriginals:true,overlappingDropDoesNotDuplicate:true,laterDropAppends:true,internalAndEmptyIgnored:true,numberOnlyButtons:true,defaultSecondForThree:true,autosaveReopen:true,originalsUnchanged:true,preselectedLayouts:true,rememberedLayoutsAfterDrop:true,opaqueExports:true,output});
 })().catch(error=>{console.error(error);app.exit(1);});
